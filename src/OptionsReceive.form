@@ -1,0 +1,47 @@
+format 1
+
+form OptionsReceive: TOptionsReceive {
+  Width = 490
+  Height = 240
+  PipeCheck: TCheckBox {
+    Bounds = (200, 20, 270, 24)
+    Caption = "파이프로 받기"
+    TabOrder = 19
+  }
+  PipeLabel: TLabel {
+    Bounds = (20, 56, 170, 15)
+    Caption = "파이프 이름"
+  }
+  PipeEdit: TEdit {
+    Bounds = (200, 52, 200, 24)
+    TabOrder = 20
+  }
+  UdpCheck: TCheckBox {
+    Bounds = (200, 96, 270, 24)
+    Caption = "UDP로 받기"
+    TabOrder = 21
+  }
+  PortLabel: TLabel {
+    Bounds = (20, 132, 170, 15)
+    Caption = "UDP 포트"
+  }
+  PortEdit: TSpinEdit {
+    Bounds = (200, 128, 100, 24)
+    Min = 1
+    Max = 65535
+    TabOrder = 22
+  }
+  AnyCheck: TCheckBox {
+    Bounds = (200, 160, 270, 24)
+    Caption = "다른 PC에서도 받기"
+    TabOrder = 23
+  }
+  AllowLabel: TLabel {
+    Bounds = (20, 196, 170, 15)
+    Caption = "받을 PC의 주소"
+  }
+  AllowEdit: TEdit {
+    Bounds = (200, 192, 270, 24)
+    TabOrder = 24
+  }
+}

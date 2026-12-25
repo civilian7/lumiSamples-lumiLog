@@ -1,0 +1,79 @@
+format 1
+
+form OptionsFormat: TOptionsFormat {
+  Width = 490
+  Height = 272
+  TimeFormatLabel: TLabel {
+    Bounds = (20, 24, 170, 15)
+    Caption = "시각 형식"
+  }
+  TimeFormatCombo: TComboBox {
+    Bounds = (200, 20, 200, 24)
+    ReadOnly = true
+    Items = """
+      14:03:27.123
+      14:03:27
+      14:03
+      """
+    TabOrder = 12
+  }
+  DateFormatLabel: TLabel {
+    Bounds = (20, 56, 170, 15)
+    Caption = "날짜 형식"
+  }
+  DateFormatCombo: TComboBox {
+    Bounds = (200, 52, 200, 24)
+    ReadOnly = true
+    Items = """
+      2026-12-25
+      12-25
+      26.12.25
+      """
+    TabOrder = 13
+  }
+  FontSizeLabel: TLabel {
+    Bounds = (20, 88, 170, 15)
+    Caption = "글자 크기"
+  }
+  FontSizeCombo: TComboBox {
+    Bounds = (200, 84, 200, 24)
+    ReadOnly = true
+    Items = """
+      기본
+      8
+      9
+      10
+      11
+      12
+      14
+      16
+      18
+      """
+    TabOrder = 14
+  }
+  LettersLabel: TLabel {
+    Bounds = (20, 120, 170, 15)
+    Caption = "메시지 표시 길이(글자)"
+  }
+  LettersEdit: TSpinEdit {
+    Bounds = (200, 116, 100, 24)
+    Min = 50
+    Max = 10000
+    TabOrder = 15
+  }
+  DetailCheck: TCheckBox {
+    Bounds = (200, 160, 270, 24)
+    Caption = "상세 창 보이기"
+    TabOrder = 16
+  }
+  WrapCheck: TCheckBox {
+    Bounds = (200, 192, 270, 24)
+    Caption = "상세 창에서 줄 바꿈"
+    TabOrder = 17
+  }
+  PrettyCheck: TCheckBox {
+    Bounds = (200, 224, 270, 24)
+    Caption = "JSON을 여러 줄로 정리"
+    TabOrder = 18
+  }
+}

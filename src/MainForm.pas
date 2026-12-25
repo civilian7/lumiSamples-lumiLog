@@ -226,6 +226,21 @@ type
     { when the last alert sounded (GetTickCount64) }
     FAlertSounded: UInt64;
     procedure Alert;
+    { the menus of a press of the right button: the list and its headers, the detail window, the status bar and the
+      filters' bar }
+    function StartMenu: TPopupMenu;
+    procedure AddCommand(AMenu: TPopupMenu; AAction: TAction);
+    procedure ShowMenu(AMenu: TPopupMenu; AControl: TControl; const AMousePos: TPoint);
+    procedure ViewerContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+    procedure HeaderMenu(AMenu: TPopupMenu; AColumn: TLogColumn);
+    procedure EntryMenu(AMenu: TPopupMenu; AOnEntry: Boolean);
+    procedure DetailContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+    procedure StatusContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+    procedure FilterBarContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+    function LevelsChoice(const ALevels: TLogLevels): TMenuClickEvent;
+    function SourceChoice(const ASource: string; AHide: Boolean): TMenuClickEvent;
+    function TagChoice(const ATag: string; AHide: Boolean): TMenuClickEvent;
+    function HeaderFilterChoice(AColumn: TLogColumn): TMenuClickEvent;
     procedure ApplyHighlights;
     procedure StatusPanelClick(Sender: TObject; APanelIndex: Integer);
     function PresetChoice(APlace: Integer; ARemove: Boolean): TMenuClickEvent;
@@ -304,7 +319,7 @@ uses
 {$R *.form}
 
 const
-  AppVersion = '1.2.0';
+  AppVersion = '1.3.0';
   SpoolFolder = 'spool';
   DateFormat = 'yyyy-mm-dd';
   TimeFormat = 'hh:nn:ss.zzz';
@@ -358,6 +373,26 @@ const
   SPresetRemove = '삭제: %s';
   SPresetName = '이름';
   SPresetCaption = '필터 저장';
+  SMenuCopy = '복사';
+  SMenuCopyMessage = '메시지 복사';
+  SMenuCopyAll = '전체 복사';
+  SMenuCopyBody = '상세 복사';
+  SMenuSelectAll = '모두 선택';
+  SMenuSave = '저장...';
+  SMenuWrap = '줄 바꿈';
+  SMenuRaw = '원본';
+  SMenuHex = '헥스';
+  SMenuOnlyLevel = '%s만 보기';
+  SMenuLevelUp = '%s 이상 보기';
+  SMenuAllLevels = '모든 레벨 보기';
+  SMenuOnlyErrors = '오류만 보기';
+  SMenuWarningsUp = '경고 이상 보기';
+  SMenuOnlySource = '출처 "%s"만 보기';
+  SMenuHideSource = '출처 "%s" 숨기기';
+  SMenuAllSources = '모든 출처 보기';
+  SMenuOnlyTag = '태그 "%s"만 보기';
+  SMenuHideTag = '태그 "%s" 숨기기';
+  SMenuColumnFilter = '이 열 필터...';
   { a sound for an alert no sooner than this after the last }
   AlertSoundMilliseconds = 3000;
   { the colours of the marks, in the order of the options' boxes; read in a light theme and a dark one }
@@ -428,6 +463,13 @@ begin
     control's own }
   Viewer.HighlightRules.Clear;
   StatusBar.OnPanelClick := StatusPanelClick;
+  Viewer.OnContextPopup := ViewerContextPopup;
+  DetailPanel.OnContextPopup := DetailContextPopup;
+  DetailText.OnContextPopup := DetailContextPopup;
+  DetailCode.OnContextPopup := DetailContextPopup;
+  DetailHex.OnContextPopup := DetailContextPopup;
+  StatusBar.OnContextPopup := StatusContextPopup;
+  FilterBar.OnContextPopup := FilterBarContextPopup;
   { the detail's body is only read: no caret in it }
   DetailCode.Caret.Visible := False;
   SourceCombo.Items.Add(Tr(SAllSources));
@@ -1452,6 +1494,245 @@ begin
     Exit;
 
   Viewer.Filter.Levels := if Viewer.Filter.Levels = Wanted then AllLogLevels else Wanted;
+end;
+
+{ ---- the menus of the right button ---- }
+
+function TMainWindow.StartMenu: TPopupMenu;
+begin
+  if FTitleMenu = nil then
+    FTitleMenu := TPopupMenu.Create(Self);
+  FTitleMenu.Items.Clear;
+  Result := FTitleMenu;
+end;
+
+procedure TMainWindow.AddCommand(AMenu: TPopupMenu; AAction: TAction);
+begin
+  var Command := AAction;
+  Command.Update;
+  var Item := AMenu.AddItem(Command.Caption, procedure(Sender: TObject) begin Command.Execute end,
+    ShortCutToText(Command.ShortCut));
+  Item.Checked := Command.Checked;
+  Item.Enabled := Command.Enabled;
+end;
+
+{ at the pointer; from the keyboard (no place given) inside the control }
+procedure TMainWindow.ShowMenu(AMenu: TPopupMenu; AControl: TControl; const AMousePos: TPoint);
+begin
+  var Place: TPoint;
+  if (AMousePos.X = -1) and (AMousePos.Y = -1) then
+    Place := AControl.ClientToScreen(Point(8, 8))
+  else
+    Place := AControl.ClientToScreen(AMousePos);
+  AMenu.Popup(Place.X, Place.Y);
+end;
+
+function TMainWindow.LevelsChoice(const ALevels: TLogLevels): TMenuClickEvent;
+begin
+  var Wanted := ALevels;
+  Result := procedure(Sender: TObject)
+    begin
+      Viewer.Filter.Levels := Wanted;
+    end;
+end;
+
+function TMainWindow.SourceChoice(const ASource: string; AHide: Boolean): TMenuClickEvent;
+begin
+  var Source := ASource;
+  var Hide := AHide;
+  Result := procedure(Sender: TObject)
+    begin
+      if Hide then
+      begin
+        var Names := TStringList.Create;
+        try
+          Names.Assign(Viewer.Filter.ExcludedSources);
+          if Names.IndexOf(Source) < 0 then
+            Names.Add(Source);
+          Viewer.Filter.ExcludedSources := Names;
+        finally
+          Names.Free;
+        end;
+        Viewer.Invalidate;
+      end
+      else
+        SourceCombo.ItemIndex := Max(FSources.IndexOf(Source) + 1, 0);
+      FilterTimerTimer(nil);
+    end;
+end;
+
+function TMainWindow.TagChoice(const ATag: string; AHide: Boolean): TMenuClickEvent;
+begin
+  var Tag := ATag;
+  var Hide := AHide;
+  Result := procedure(Sender: TObject)
+    begin
+      if Hide then
+      begin
+        var Names := TStringList.Create;
+        try
+          Names.Assign(Viewer.Filter.ExcludedTags);
+          if Names.IndexOf(Tag) < 0 then
+            Names.Add(Tag);
+          Viewer.Filter.ExcludedTags := Names;
+        finally
+          Names.Free;
+        end;
+        Viewer.Invalidate;
+        FilterTimerTimer(nil);
+      end
+      else
+        TagEdit.Text := Tag;
+    end;
+end;
+
+function TMainWindow.HeaderFilterChoice(AColumn: TLogColumn): TMenuClickEvent;
+begin
+  var Column := AColumn;
+  Result := procedure(Sender: TObject)
+    begin
+      Viewer.ShowHeaderFilter(Column);
+    end;
+end;
+
+{ the headers: the columns shown, and the filter of the one pressed }
+procedure TMainWindow.HeaderMenu(AMenu: TPopupMenu; AColumn: TLogColumn);
+begin
+  if AColumn in [lcLevel, lcSource, lcTag] then
+  begin
+    AMenu.AddItem(Tr(SMenuColumnFilter), HeaderFilterChoice(AColumn));
+    AMenu.AddItem('-');
+  end;
+  AddCommand(AMenu, ActColumnDate);
+  AddCommand(AMenu, ActColumnTime);
+  AddCommand(AMenu, ActColumnLevel);
+  AddCommand(AMenu, ActColumnSource);
+  AddCommand(AMenu, ActColumnTag);
+  AMenu.AddItem('-');
+  AddCommand(AMenu, ActClearFilters);
+end;
+
+{ the lines: copying, and choices made from the entry chosen (its level, where it came from, its tag). The list
+  chooses the line the button was pressed on; AOnEntry False: below the last line, nothing of an entry }
+procedure TMainWindow.EntryMenu(AMenu: TPopupMenu; AOnEntry: Boolean);
+begin
+  var Chosen := AOnEntry and (Viewer.SelectedStart >= 0) and (Viewer.SelectedStart < Viewer.FilteredCount);
+  var Stored := if Chosen then StoredAt(Viewer.SelectedStart) else -1;
+  Chosen := FStore.Has(Stored);
+
+  AMenu.AddItem(Tr(SMenuCopy), procedure(Sender: TObject) begin Viewer.CopySelected end, 'Ctrl+C').Enabled := Chosen;
+  if Chosen then
+  begin
+    var Entry := StoredEntry(Stored);
+    var Text := Entry.Text;
+    AMenu.AddItem(Tr(SMenuCopyMessage), procedure(Sender: TObject) begin Clipboard.AsText := Text end);
+    AMenu.AddItem(Tr(SMenuSelectAll), procedure(Sender: TObject) begin Viewer.EditSelectAll end, 'Ctrl+A');
+    AMenu.AddItem('-');
+
+    var Level := Entry.Level.ToString;
+    AMenu.AddItem(Format(Tr(SMenuOnlyLevel), [Level]), LevelsChoice([Entry.Level]));
+    if Entry.Level < llFatal then
+      AMenu.AddItem(Format(Tr(SMenuLevelUp), [Level]), LevelsChoice([Entry.Level..llFatal]));
+    if Viewer.Filter.Levels <> AllLogLevels then
+      AMenu.AddItem(Tr(SMenuAllLevels), LevelsChoice(AllLogLevels));
+    AMenu.AddItem('-');
+
+    if Entry.Source <> '' then
+    begin
+      if SourceCombo.ItemIndex <= 0 then
+        AMenu.AddItem(Format(Tr(SMenuOnlySource), [Entry.Source]), SourceChoice(Entry.Source, False))
+      else
+        AMenu.AddItem(Tr(SMenuAllSources), SourceChoice('', False));
+      AMenu.AddItem(Format(Tr(SMenuHideSource), [Entry.Source]), SourceChoice(Entry.Source, True));
+    end;
+    if Entry.Tag <> '' then
+    begin
+      AMenu.AddItem(Format(Tr(SMenuOnlyTag), [Entry.Tag]), TagChoice(Entry.Tag, False));
+      AMenu.AddItem(Format(Tr(SMenuHideTag), [Entry.Tag]), TagChoice(Entry.Tag, True));
+    end;
+  end
+  else
+    AMenu.AddItem(Tr(SMenuSelectAll), procedure(Sender: TObject) begin Viewer.EditSelectAll end, 'Ctrl+A');
+
+  AddCommand(AMenu, ActClearFilters);
+  AMenu.AddItem('-');
+  AddCommand(AMenu, ActSave);
+  AddCommand(AMenu, ActClear);
+end;
+
+procedure TMainWindow.ViewerContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+begin
+  var Menu := StartMenu;
+  var Row: Integer;
+  var Column: TLogColumn;
+  { from the keyboard (no place): the line chosen }
+  if (MousePos.X = -1) and (MousePos.Y = -1) then
+    EntryMenu(Menu, True)
+  else
+    case Viewer.HitTest(MousePos.X, MousePos.Y, Row, Column) of
+      lhHeader:
+        HeaderMenu(Menu, Column);
+      lhRow:
+        EntryMenu(Menu, True);
+      lhScrollBar:
+        Exit;
+    else
+      EntryMenu(Menu, False);
+    end;
+  ShowMenu(Menu, Viewer, MousePos);
+  Handled := True;
+end;
+
+procedure TMainWindow.DetailContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+begin
+  var Menu := StartMenu;
+  Menu.AddItem(Tr(SMenuCopyAll), procedure(Sender: TObject) begin DetailCopyAllClick(Sender) end).Enabled := FDetailShown;
+  Menu.AddItem(Tr(SMenuCopyMessage), procedure(Sender: TObject) begin DetailCopyMessageClick(Sender) end).Enabled :=
+    FDetailShown;
+  Menu.AddItem(Tr(SMenuCopyBody), procedure(Sender: TObject) begin DetailCopyBodyClick(Sender) end).Enabled :=
+    FDetailShown;
+  Menu.AddItem(Tr(SMenuSave), procedure(Sender: TObject) begin DetailSaveClick(Sender) end).Enabled := FDetailShown;
+  Menu.AddItem('-');
+  Menu.AddItem(Tr(SMenuWrap), procedure(Sender: TObject) begin DetailWrapClick(Sender) end).Checked := FDetailWrap;
+  Menu.AddItem(Tr(SMenuRaw), procedure(Sender: TObject) begin DetailRawClick(Sender) end).Checked := FDetailRaw;
+  Menu.AddItem(Tr(SMenuHex), procedure(Sender: TObject) begin DetailHexClick(Sender) end).Checked := FDetailHex;
+  Menu.AddItem('-');
+  AddCommand(Menu, ActDetail);
+  ShowMenu(Menu, TControl(Sender), MousePos);
+  Handled := True;
+end;
+
+procedure TMainWindow.StatusContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+begin
+  var Menu := StartMenu;
+  Menu.AddItem(Tr(SMenuOnlyErrors), LevelsChoice([llError, llFatal])).Checked := Viewer.Filter.Levels = [llError, llFatal];
+  Menu.AddItem(Tr(SMenuWarningsUp), LevelsChoice([llWarning, llError, llFatal])).Checked :=
+    Viewer.Filter.Levels = [llWarning, llError, llFatal];
+  Menu.AddItem(Tr(SMenuAllLevels), LevelsChoice(AllLogLevels)).Checked := Viewer.Filter.Levels = AllLogLevels;
+  Menu.AddItem('-');
+  AddCommand(Menu, ActPause);
+  AddCommand(Menu, ActAutoScroll);
+  AddCommand(Menu, ActNewestFirst);
+  AddCommand(Menu, ActDetail);
+  Menu.AddItem('-');
+  AddCommand(Menu, ActOptions);
+  ShowMenu(Menu, StatusBar, MousePos);
+  Handled := True;
+end;
+
+procedure TMainWindow.FilterBarContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
+begin
+  var Menu := StartMenu;
+  AddCommand(Menu, ActSearchWithin);
+  AddCommand(Menu, ActSearchReset);
+  AddCommand(Menu, ActClearFilters);
+  Menu.AddItem('-');
+  AddCommand(Menu, ActPresets);
+  AddCommand(Menu, ActCloseSource);
+  Menu.AddItem('-');
+  AddCommand(Menu, ActPause);
+  ShowMenu(Menu, TControl(Sender), MousePos);
+  Handled := True;
 end;
 
 { ---- the filters kept under names ---- }

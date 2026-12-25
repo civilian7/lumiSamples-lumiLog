@@ -1,0 +1,40 @@
+format 1
+
+form OptionsKeep: TOptionsKeep {
+  Width = 490
+  Height = 176
+  KeepCheck: TCheckBox {
+    Bounds = (200, 20, 270, 24)
+    Caption = "받은 로그를 파일로 보관"
+    TabOrder = 25
+  }
+  KeepDaysLabel: TLabel {
+    Bounds = (20, 56, 170, 15)
+    Caption = "보관 기간(일)"
+  }
+  KeepDaysEdit: TSpinEdit {
+    Bounds = (200, 52, 100, 24)
+    Max = 3650
+    TabOrder = 26
+  }
+  StoredLabel: TLabel {
+    Bounds = (20, 100, 170, 15)
+    Caption = "보관할 로그(건)"
+  }
+  StoredEdit: TSpinEdit {
+    Bounds = (200, 96, 140, 24)
+    Min = 1000
+    Max = 100000000
+    TabOrder = 27
+  }
+  StoredMBLabel: TLabel {
+    Bounds = (20, 132, 170, 15)
+    Caption = "보관 용량(MB)"
+  }
+  StoredMBEdit: TSpinEdit {
+    Bounds = (200, 128, 140, 24)
+    Min = 32
+    Max = 1048576
+    TabOrder = 28
+  }
+}

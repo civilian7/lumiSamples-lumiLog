@@ -1,0 +1,58 @@
+format 1
+
+form OptionsGeneral: TOptionsGeneral {
+  Width = 490
+  Height = 220
+  LanguageLabel: TLabel {
+    Bounds = (20, 24, 170, 15)
+    Caption = "언어"
+  }
+  LanguageCombo: TComboBox {
+    Bounds = (200, 20, 200, 24)
+    ReadOnly = true
+    Items = """
+      Windows 설정에 따름
+      한국어
+      English
+      """
+    TabOrder = 0
+  }
+  ThemeLabel: TLabel {
+    Bounds = (20, 56, 170, 15)
+    Caption = "테마"
+  }
+  ThemeCombo: TComboBox {
+    Bounds = (200, 52, 200, 24)
+    ReadOnly = true
+    Items = """
+      Windows 설정에 따름
+      밝게
+      어둡게
+      """
+    TabOrder = 1
+  }
+  UpdateCheck: TCheckBox {
+    Bounds = (200, 96, 270, 24)
+    Caption = "새 버전 자동 확인"
+    TabOrder = 2
+  }
+  AlertLabel: TLabel {
+    Bounds = (20, 144, 170, 15)
+    Caption = "작업 표시줄 알림"
+  }
+  AlertCombo: TComboBox {
+    Bounds = (200, 140, 200, 24)
+    ReadOnly = true
+    Items = """
+      안 함
+      ERROR 이상
+      WARNING 이상
+      """
+    TabOrder = 50
+  }
+  SoundCheck: TCheckBox {
+    Bounds = (200, 172, 270, 24)
+    Caption = "소리도 내기"
+    TabOrder = 51
+  }
+}

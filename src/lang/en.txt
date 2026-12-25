@@ -145,3 +145,19 @@ WARNING 이상	WARNING and worse
 파랑	Blue
 보라	Purple
 청록	Teal
+메시지 복사	Copy Message
+전체 복사	Copy All
+상세 복사	Copy Detail
+모두 선택	Select All
+저장...	Save...
+%s만 보기	Only %s
+%s 이상 보기	%s and Above
+모든 레벨 보기	All Levels
+오류만 보기	Errors Only
+경고 이상 보기	Warnings and Above
+출처 "%s"만 보기	Only Source "%s"
+출처 "%s" 숨기기	Hide Source "%s"
+모든 출처 보기	All Sources
+태그 "%s"만 보기	Only Tag "%s"
+태그 "%s" 숨기기	Hide Tag "%s"
+이 열 필터...	Filter This Column...

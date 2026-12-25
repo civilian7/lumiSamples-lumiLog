@@ -124,7 +124,7 @@ NOT binds first, then AND, then OR. Upper and lower case are the same.
 
 Enter (Ctrl+R) in the search box fixes the search, and the next one looks only within its results. Esc undoes the last fixed search, Ctrl+Shift+R all of them.
 
-- **Kept filters**: **View > Kept Filters** (Ctrl+Shift+F) keeps the source, levels, tags and searches as they are under a name, and brings them back.
+- **Kept filters**: **View > Kept Filters** (Ctrl+Shift+S) keeps the source, levels, tags and searches as they are under a name, and brings them back.
 - **Errors and warnings**: `Errors N` and `Warnings N` in the status bar show only that level and worse when pressed, and everything again at the next press.
 - **Marks**: a word or a `/regular expression/` with a colour on the **Marks** page of the options colours that part of the messages. Up to six.
 
@@ -141,6 +141,14 @@ A chosen line is shown below with its time, level, source, tag, message and deta
 - **View > Columns** shows or hides the date, time, level, source and tag columns. The source column has the name of the program or the file an entry came from.
 - Ctrl+Shift+digit on a line sets or clears a bookmark, Ctrl+digit goes to it, F2 to the next one.
 
+### Right-click menus
+
+- **A log line**: copy, copy the message alone, show only its level or that level and above, show only or hide its source or its tag.
+- **A column header**: that column's filter, columns shown or hidden, clear the filters.
+- **The detail pane**: copy all, the message or the detail, save to a file, wrap lines, as received, hex.
+- **The status bar**: errors only or warnings and above, pause, auto scroll, options.
+- **The filter bar**: search within the results, clear the searches, kept filters.
+
 ### Saving and keeping
 
 - **File > Save Shown Entries** writes what the list shows now as a log file, details included.
@@ -148,7 +156,7 @@ A chosen line is shown below with its time, level, source, tag, message and deta
 
 ### Options
 
-**Tools > Options**.
+**Tools > Options**. Choose a kind at the left and its options are at the right.
 
 | Page | Option | Default |
 |---|---|---|
@@ -171,7 +179,7 @@ A chosen line is shown below with its time, level, source, tag, message and deta
 | Keeping | Keep received logs in files, days kept | on, 30 days (0 keeps them for ever) |
 | | Entries kept, megabytes kept | 2 million, 2048 MB |
 
-**OK** applies them at once. **Defaults** puts every box back to what it was at first, and Ctrl+, opens the options. With **Newest entries first** the list is also filled from the newest entry.
+**OK** applies them at once. **Defaults** puts the boxes of the kind shown back to what they were at first, and Ctrl+, opens the options. With **Newest entries first** the list is also filled from the newest entry.
 
 The language and the theme are also changed with the buttons in the title bar. The settings are kept in `%APPDATA%\lumiLog\settings.json`. `--pipe=` and `--udp=` on the command line come before the options for that run.
 

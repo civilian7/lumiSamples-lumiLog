@@ -571,7 +571,7 @@ form MainWindow: TMainWindow {
       OnExecute = AboutExecute
     }
     ActPresets: TAction {
-      ShortCut = 24646  // Ctrl+Shift+F
+      ShortCut = 24659  // Ctrl+Shift+S
       Caption = "저장한 필터(&S)..."
       OnExecute = PresetsExecute
     }
