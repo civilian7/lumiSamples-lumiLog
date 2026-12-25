@@ -98,3 +98,5 @@ UDP 포트	UDP port
 업데이트 확인(&U)...	Check for &Updates...
 새 버전 자동 확인	Check for new versions automatically
 검색	Search
+메뉴	Menu
+새 버전: v%s	New version: v%s

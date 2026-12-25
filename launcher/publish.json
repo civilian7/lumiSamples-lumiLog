@@ -1,5 +1,13 @@
 {
   "files": [
-    "lumiLog.exe"
-  ]
+    "lumiLog.exe",
+    "help.html",
+    "help.en.html"
+  ],
+  "prepare": "docs/make-help.ps1",
+  "keepReleases": 1,
+  "installer": {
+    "id": "Lumi.lumiLog",
+    "publisher": "lumiStudio"
+  }
 }

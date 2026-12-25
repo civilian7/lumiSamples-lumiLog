@@ -117,6 +117,7 @@ type
     ActAbout: TAction;
     ActOptions: TAction;
     ActUsage: TAction;
+    ActHelp: TAction;
     ActUpdate: TAction;
     procedure FormCreate(Sender: TObject);
     procedure PlaceTitleTools(Sender: TObject);
@@ -163,6 +164,7 @@ type
     procedure AboutExecute(Sender: TObject);
     procedure OptionsExecute(Sender: TObject);
     procedure UsageExecute(Sender: TObject);
+    procedure HelpExecute(Sender: TObject);
     procedure UpdateExecute(Sender: TObject);
   private
     FReceiver: TLogReceiver;
@@ -192,7 +194,7 @@ type
     FTitleTools: TTitleTools;
     FTitleMenu: TPopupMenu;
     { shown while there is a new version }
-    FUpdateChip: TUpdateChip;
+    FProgram: TProgramChip;
     FPaused: Boolean;
     FLost: Int64;
     FStatusShown: string;
@@ -256,6 +258,8 @@ type
     function ThemeChoice(AScheme: Integer): TMenuClickEvent;
     procedure WMNCHitTest(var Message: TWMNCHitTest); message WM_NCHITTEST;
     procedure ShowLanguage;
+    procedure ShowUpdate(Sender: TObject);
+    procedure ProgramClick(Sender: TObject);
     procedure SecondInstance(Sender: TObject; const AArgs: TStringArray; const ADirectory: string);
   end;
 
@@ -274,6 +278,7 @@ uses
   System.Log.Relay,
   System.UITypes,
   Winapi.Windows,
+  Winapi.ShellAPI,
   Vcl.LogHighlighter,
   Vcl.Clipbrd,
   Vcl.Dialogs,
@@ -285,7 +290,7 @@ uses
 {$R *.form}
 
 const
-  AppVersion = '0.1.0';
+  AppVersion = '1.0.0';
   { a message's letters in the list: a longer one is cut there, and whole in the detail window }
   ShownLetters = 400;
   SpoolFolder = 'spool';
@@ -351,9 +356,21 @@ begin
   FTitleTools.Parent := TitleBar;
   LanguageButton.Parent := FTitleTools;
   ThemeButton.Parent := FTitleTools;
-  FUpdateChip := TUpdateChip.Create(Self);
-  FUpdateChip.Parent := FTitleTools;
-  FUpdateChip.OnChange := PlaceTitleTools;
+  FProgram := TProgramChip.Create(Self);
+  FProgram.Parent := TitleBar;
+  FProgram.OnClick := ProgramClick;
+  FProgram.ShowText('lumiLog v' + AppVersion);
+  OnUpdateChange := ShowUpdate;
+  ShowUpdate(nil);
+  { the files followed are opened again after an update }
+  UpdateParameters :=
+    function: string
+    begin
+      Result := '';
+      for var Tail in FTails do
+        Result := Result + ' "' + Tail.FileName + '"';
+      Result := Trim(Result);
+    end;
   PlaceTitleTools(nil);
   { once the window is there }
   TThread.ForceQueue(nil,
@@ -1605,6 +1622,21 @@ begin
   AskForUpdate;
 end;
 
+{ the manual is made of the repository's README, in the language of the viewer }
+procedure TMainWindow.HelpExecute(Sender: TObject);
+const
+  Korean = 'https://github.com/civilian7/lumiSamples-lumiLog/blob/main/README.md';
+  English = 'https://github.com/civilian7/lumiSamples-lumiLog/blob/main/README.en.md';
+begin
+  var IsKorean := Tr(SAllSources) = SAllSources;
+  var Address: string := if IsKorean then Korean else English;
+  { docs\make-help.ps1 makes them for a release: a build from the source may be without them }
+  var FileName := ExtractFilePath(ParamStr(0)) + (if IsKorean then 'help.html' else 'help.en.html');
+  if FileExists(FileName) then
+    Address := FileName;
+  ShellExecuteW(0, 'open', PWideChar(Address), nil, nil, SW_SHOWNORMAL);
+end;
+
 procedure TMainWindow.UsageExecute(Sender: TObject);
 begin
   MessageDlg(Tr(SUsage), mtInformation, [mbOK], 0);
@@ -1616,16 +1648,15 @@ end;
 procedure TMainWindow.PlaceTitleTools(Sender: TObject);
 const
   Gap = 6;
+  IconRoom = 16 + 8;
 begin
-  if FTitleTools = nil then
+  if (FTitleTools = nil) or (FProgram = nil) then
     Exit;
   var Top := (TitleBar.Height - LanguageButton.Height) / 2;
   var Left: Single := Gap;
-  if FUpdateChip.Visible then
-  begin
-    FUpdateChip.SetBounds(Left, (TitleBar.Height - FUpdateChip.Height) / 2, FUpdateChip.Width, FUpdateChip.Height);
-    Left := Left + FUpdateChip.Width + Gap;
-  end;
+  { after the window's icon, over its caption }
+  FProgram.SetBounds(TitleBar.ComputedStyle('caption').Padding + IconRoom, (TitleBar.Height - FProgram.Height) / 2,
+    FProgram.Width, FProgram.Height);
   LanguageButton.SetBounds(Left, Top, LanguageButton.Width, LanguageButton.Height);
   ThemeButton.SetBounds(LanguageButton.Left + LanguageButton.Width + 2, Top, ThemeButton.Width, ThemeButton.Height);
   var Room := ThemeButton.Left + ThemeButton.Width + Gap;
@@ -1645,8 +1676,31 @@ procedure TMainWindow.WMNCHitTest(var Message: TWMNCHitTest);
 
 begin
   inherited;
-  if (Message.Result = HTCAPTION) and (IsOver(LanguageButton) or IsOver(ThemeButton) or IsOver(FUpdateChip)) then
+  if (Message.Result = HTCAPTION) and (IsOver(LanguageButton) or IsOver(ThemeButton) or IsOver(FProgram)) then
     Message.Result := HTCLIENT;
+end;
+
+{ also when the language changes }
+procedure TMainWindow.ShowUpdate(Sender: TObject);
+begin
+  if FProgram = nil then
+    Exit;
+  FProgram.NewVersion := UpdateVersion;
+  FProgram.Hint := if FProgram.NewVersion = '' then Tr('메뉴') else Tr('새 버전: v%s', [FProgram.NewVersion]);
+end;
+
+{ the chip's menu: what the Help menu has about the program itself }
+procedure TMainWindow.ProgramClick(Sender: TObject);
+begin
+  if FTitleMenu = nil then
+    FTitleMenu := TPopupMenu.Create(Self);
+  FTitleMenu.Items.Clear;
+  FTitleMenu.AddItem(ActHelp.Caption, procedure(Sender: TObject) begin HelpExecute(Sender) end);
+  FTitleMenu.AddItem(ActUpdate.Caption, procedure(Sender: TObject) begin AskForUpdate end);
+  FTitleMenu.AddItem('-');
+  FTitleMenu.AddItem(ActAbout.Caption, procedure(Sender: TObject) begin AboutExecute(Sender) end);
+  var Place := FProgram.ClientToScreen(Point(0, Round(FProgram.Height)));
+  FTitleMenu.Popup(Place.X, Place.Y);
 end;
 
 function TMainWindow.LanguageChoice(const ACode: string): TMenuClickEvent;
@@ -1719,6 +1773,7 @@ begin
   SourceCombo.Items[0] := Tr(SAllSources);
   SourceCombo.ItemIndex := Chosen;
   ShowButtons;
+  ShowUpdate(nil);
   ShowSearchSteps;
   FStatusShown := '';
   ShowStatus;

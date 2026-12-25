@@ -201,10 +201,19 @@ form MainWindow: TMainWindow {
         Caption = "도움말(&H)"
         Items = [
           {
+            Action = ActHelp
+          }
+          {
             Action = ActUsage
           }
           {
+            Caption = "-"
+          }
+          {
             Action = ActUpdate
+          }
+          {
+            Caption = "-"
           }
           {
             Action = ActAbout
@@ -547,6 +556,11 @@ form MainWindow: TMainWindow {
     ActUpdate: TAction {
       Caption = "업데이트 확인(&U)..."
       OnExecute = UpdateExecute
+    }
+    ActHelp: TAction {
+      ShortCut = 112  // F1
+      Caption = "도움말(&H)"
+      OnExecute = HelpExecute
     }
     ActUsage: TAction {
       Caption = "명령줄 사용법(&C)"
