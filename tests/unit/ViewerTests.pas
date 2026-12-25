@@ -65,6 +65,8 @@ type
     procedure Searches_LookInTheDetailToo;
     procedure Closed_HidesWhatCameBefore;
     procedure Gone_LeaveTheStart;
+    procedure Fill_APartAtATime;
+    procedure Fill_FromTheNewest;
   end;
 
   TDetailTests = class(TTestCase)
@@ -472,6 +474,81 @@ begin
   CheckEquals(FStore.Count, FView.Count);
   CheckEquals(FStore.First, FView[0]);
   CheckEquals(0, FView.DropGone, 'once');
+end;
+
+procedure TViewTests.Fill_APartAtATime;
+begin
+  for var I := 0 to 1999 do
+    Put('a (1)', 'http', if I mod 4 = 0 then 'order ' + IntToStr(I) else 'other ' + IntToStr(I), llInfo);
+
+  FView.Search := TLogQuery.Parse('order');
+  FView.BeginFill;
+  CheckTrue(FView.Filling);
+  CheckEquals(0, FView.Count);
+
+  { no time allowed: a few entries at each call }
+  CheckFalse(FView.FillSome(0));
+  var Parts := 1;
+  CheckTrue(FView.Count > 0);
+  CheckTrue(FView.Count < 500);
+  { what comes in meanwhile is left for the filling to come to, in its place }
+  Put('a (1)', 'http', 'order late', llInfo);
+  while not FView.FillSome(0) do
+    Inc(Parts);
+  CheckTrue(Parts > 2, 'in several parts');
+  CheckFalse(FView.Filling);
+  CheckEquals(501, FView.Count);
+  CheckEquals('order 0', FStore.Text(FView[0]));
+  CheckEquals('order 1996', FStore.Text(FView[499]));
+  CheckEquals('order late', FStore.Text(FView[500]));
+
+  { and after it, taken as it comes }
+  Put('a (1)', 'http', 'order after', llInfo);
+  CheckEquals(502, FView.Count);
+  CheckTrue(FView.FillSome(0), 'nothing to do');
+end;
+
+procedure TViewTests.Fill_FromTheNewest;
+begin
+  for var I := 0 to 1999 do
+    Put('a (1)', 'http', if I mod 4 = 0 then 'order ' + IntToStr(I) else 'other ' + IntToStr(I), llInfo);
+
+  FView.Search := TLogQuery.Parse('order');
+  FView.BeginFill(True);
+  CheckTrue(FView.FillingBackwards);
+  CheckFalse(FView.FillSome(0));
+  { the newest are there first, at the end as always }
+  var Found := FView.Count;
+  CheckTrue((Found > 0) and (Found < 500));
+  CheckEquals('order 1996', FStore.Text(FView[Found - 1]));
+  CheckEquals('order ' + IntToStr(1996 - 4 * (Found - 1)), FStore.Text(FView[0]));
+
+  { what comes in meanwhile is taken at once, after them }
+  Put('a (1)', 'http', 'order late', llInfo);
+  Put('a (1)', 'http', 'other late', llInfo);
+  CheckEquals(Found + 1, FView.Count);
+  CheckEquals('order late', FStore.Text(FView[Found]));
+
+  var Parts := 1;
+  while not FView.FillSome(0) do
+  begin
+    Inc(Parts);
+    CheckEquals('order late', FStore.Text(FView[FView.Count - 1]), 'the end stays while the start grows');
+  end;
+  CheckTrue(Parts > 2, 'in several parts');
+  CheckFalse(FView.Filling);
+  CheckFalse(FView.FillingBackwards);
+  CheckEquals(501, FView.Count);
+  CheckEquals('order 0', FStore.Text(FView[0]));
+  CheckEquals('order 4', FStore.Text(FView[1]));
+  CheckEquals('order 1996', FStore.Text(FView[499]));
+  CheckEquals('order late', FStore.Text(FView[500]));
+
+  { the same as filling from the oldest }
+  FView.Fill;
+  CheckEquals(501, FView.Count);
+  CheckEquals('order 0', FStore.Text(FView[0]));
+  CheckEquals('order late', FStore.Text(FView[500]));
 end;
 
 { TDetailTests }

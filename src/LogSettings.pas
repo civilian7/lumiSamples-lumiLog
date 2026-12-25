@@ -22,6 +22,19 @@ type
     property NewestFirst: Boolean;
     property ShowDetail: Boolean = True;
     property DetailHeight: Integer = 200;
+    { the detail window's toolbar: lines wrapped, as it came (JSON is not laid out) }
+    property DetailWrap: Boolean;
+    property DetailRaw: Boolean;
+    { how the list writes its lines: '' and 0 are the list's own (hh:nn:ss.zzz, yyyy-mm-dd, its font's size) }
+    property TimeFormat: string;
+    property DateFormat: string;
+    property FontSize: Integer;
+    { the lines numbered as they are shown, 1 the first }
+    property ShowLineNumbers: Boolean;
+    { a line between the rows }
+    property GridLines: Boolean;
+    { a message's letters in the list: a longer one is cut there, and whole in the detail window }
+    property ShownLetters: Integer = 400;
     { the list's columns }
     property ShowDate: Boolean;
     property ShowTime: Boolean = True;

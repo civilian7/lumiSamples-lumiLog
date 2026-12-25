@@ -18,14 +18,19 @@ uses
   System.SyncObjs,
   System.Log,
   System.Ipc.Pipe,
+  Net.SocketAPI,
   Net.UdpSocket;
 {$ENDREGION}
 
 const
   { parsed entries waiting for the window: above this the pipe waits and UDP drops }
   MaxWaitingEntries = 100000;
+  { and the bytes of the messages they came in: a few entries with large details count as many }
+  MaxWaitingBytes = 256 * 1024 * 1024;
   { a line of a file followed is no longer than this: what goes on without a line's end is cut there }
   MaxLineBytes = 1024 * 1024;
+  { the UDP socket's own buffer }
+  UdpBufferBytes = 8 * 1024 * 1024;
 
 type
   TReceivedKind = (
@@ -49,6 +54,8 @@ type
   private
     FLock: TCriticalSection;
     FWaiting: TList<TReceivedEntry>;
+    { the bytes of the messages FWaiting's entries were parsed from }
+    FWaitingBytes: Int64;
     FPipe: TIpcPipeServer;
     FPipeName: string;
     FUdp: IUdpServer;
@@ -61,7 +68,7 @@ type
     procedure PipeMessage(const AConnId: UInt64; const AData: TBytes);
     procedure UdpMessage(const APeerAddr: string; const APeerPort: Word; const AData: TBytes);
     function Parse(const AData: TBytes; const APeer: string): TArray<TReceivedEntry>;
-    function WaitingCount: Integer;
+    function WaitingFull: Boolean;
   public
     constructor Create;
     destructor Destroy; override;
@@ -178,7 +185,12 @@ begin
   Server.OnReceived := UdpMessage;
   Result := Server.Start(if AAnyAddress then '0.0.0.0' else '127.0.0.1', APort);
   if Result then
-    FUdp := Server
+  begin
+    { the system keeps this much for the window's slow moments: with its own few kilobytes a burst is lost there,
+      where nobody can count it }
+    TSocketAPI.SetRcvBuf(Server.Socket, UdpBufferBytes);
+    FUdp := Server;
+  end
   else
     Server.Close;
 end;
@@ -225,11 +237,11 @@ begin
   Result := if FPipe = nil then 0 else FPipe.ConnectionCount;
 end;
 
-function TLogReceiver.WaitingCount: Integer;
+function TLogReceiver.WaitingFull: Boolean;
 begin
   FLock.Enter;
   try
-    Result := FWaiting.Count;
+    Result := (FWaiting.Count >= MaxWaitingEntries) or (FWaitingBytes >= MaxWaitingBytes);
   finally
     FLock.Leave;
   end;
@@ -242,12 +254,13 @@ begin
     Exit;
 
   { the window is behind: this pipe's thread waits, and with it the sender's relay thread (not its logging) }
-  while (WaitingCount >= MaxWaitingEntries) and not FStopping do
+  while WaitingFull and not FStopping do
     Sleep(10);
 
   FLock.Enter;
   try
     FWaiting.AddRange(Entries);
+    Inc(FWaitingBytes, Length(AData));
   finally
     FLock.Leave;
   end;
@@ -270,7 +283,7 @@ begin
 
   FLock.Enter;
   try
-    if FWaiting.Count >= MaxWaitingEntries then
+    if (FWaiting.Count >= MaxWaitingEntries) or (FWaitingBytes >= MaxWaitingBytes) then
     begin
       for var I := 0 to High(Entries) do
         if Entries[I].Kind = rkEntry then
@@ -289,6 +302,7 @@ begin
       FUdpDropped := 0;
     end;
     FWaiting.AddRange(Entries);
+    Inc(FWaitingBytes, Length(AData));
   finally
     FLock.Leave;
   end;
@@ -378,6 +392,7 @@ begin
   try
     Result := FWaiting.ToArray;
     FWaiting.Clear;
+    FWaitingBytes := 0;
   finally
     FLock.Leave;
   end;

@@ -201,6 +201,12 @@ type
     FSearchStepTexts: TArray<string>;
     { where the last find stopped, a place in the list as shown; -1: nowhere yet }
     FFindPlace: Integer;
+    { a find is going on: the list is given its lines whole, the detail with them }
+    FFindingWhole: Boolean;
+    { a message's letters in the list (the options): a longer one is cut there }
+    FShownLetters: Integer;
+    { the list's font as the form has it: the size used when the options name none }
+    FOwnFontSize: Integer;
     { LevelEdit's dropdown: a check for each level }
     FLevelChecks: TCheckGroup;
     { the syntax DetailCode has now: a resource's name, '' none yet }
@@ -227,6 +233,7 @@ type
     procedure ApplyLevels;
     procedure Find(AForward: Boolean);
     procedure ApplySettings;
+    procedure ApplyOptions;
     procedure ApplyColumns;
     {$IFDEF LOGVIEWER_COLUMNS}
     procedure ViewerColumnResized(ASender: TObject; AColumn: TLogColumn);
@@ -283,9 +290,7 @@ uses
 {$R *.form}
 
 const
-  AppVersion = '1.1.1';
-  { a message's letters in the list: a longer one is cut there, and whole in the detail window }
-  ShownLetters = 400;
+  AppVersion = '1.1.2';
   SpoolFolder = 'spool';
   DateFormat = 'yyyy-mm-dd';
   TimeFormat = 'hh:nn:ss.zzz';
@@ -294,6 +299,8 @@ const
   FileBytesPerTick = 4 * 1024 * 1024;
   { the timer's ticks between two looks for the next day's file }
   NextDayTicks = 20;
+  { judging the entries again takes this long of a tick at most }
+  FillMilliseconds = 50;
   LogFilter = '로그 파일 (*.log)|*.log|모든 파일 (*.*)|*.*';
 
   LevelDropdownHeight = 148;
@@ -391,6 +398,8 @@ begin
   Viewer.UnsubscribeFromLog;
   { the only rule is the text searched for (ShowSearchTerms): no other rule may take its place in a line }
   Viewer.HighlightRules.Clear;
+  { the detail's body is only read: no caret in it }
+  DetailCode.Caret.Visible := False;
   SourceCombo.Items.Add(Tr(SAllSources));
   SourceCombo.ItemIndex := 0;
 
@@ -434,6 +443,17 @@ procedure TMainWindow.ApplySettings;
 begin
   var Kept := Settings;
   ApplyColumns;
+  { how the lines are written }
+  if FOwnFontSize = 0 then
+    FOwnFontSize := Viewer.Font.Size;
+  Viewer.Font.Size := if (Kept.FontSize >= 6) and (Kept.FontSize <= 40) then Kept.FontSize else FOwnFontSize;
+  Viewer.TimestampFormat := if Kept.TimeFormat = '' then TimeFormat else Kept.TimeFormat;
+  Viewer.DateFormat := if Kept.DateFormat = '' then DateFormat else Kept.DateFormat;
+  Viewer.Visibility.ShowIndicator := Kept.ShowLineNumbers;
+  Viewer.Visibility.ShowGridHLines := Kept.GridLines;
+  FShownLetters := if (Kept.ShownLetters >= 50) and (Kept.ShownLetters <= 10000) then Kept.ShownLetters else 400;
+  FDetailWrap := Kept.DetailWrap;
+  FDetailRaw := Kept.DetailRaw;
   Viewer.AutoScroll := Kept.AutoScroll;
   ActAutoScroll.Checked := Kept.AutoScroll;
   ShowButtons;
@@ -457,6 +477,8 @@ begin
   Kept.AutoScroll := Viewer.AutoScroll;
   Kept.NewestFirst := Viewer.NewestFirst;
   Kept.ShowDetail := DetailPanel.Visible;
+  Kept.DetailWrap := FDetailWrap;
+  Kept.DetailRaw := FDetailRaw;
   if DetailPanel.Visible then
     Kept.DetailHeight := DetailPanel.Height;
   SaveSettings;
@@ -517,6 +539,24 @@ end;
 procedure TMainWindow.ReceiveTimerTimer(Sender: TObject);
 begin
   try
+    { the entries still to be judged after a choice changed, some at each tick: the list grows as they are }
+    if FView.Filling and not FPaused then
+    begin
+      var Backwards := FView.FillingBackwards;
+      var Top := Viewer.TopIndex;
+      var Selected := Viewer.SelectedStart;
+      FView.FillSome(FillMilliseconds);
+      Viewer.VirtualCount := FView.Count;
+      { older entries came in under those shown (the newest at the top): the list takes what is added for new
+        entries above them and moves its lines down, so the place looked at and the line chosen are put back }
+      if Backwards and Viewer.NewestFirst then
+      begin
+        if (Selected >= 0) and (Viewer.SelectedStart <> Selected) then
+          Viewer.SelectEntry(Selected);
+        Viewer.TopIndex := Top;
+      end;
+    end;
+
     { what programs send is kept for later; what is read from a file is in that file already }
     AddEntries(FReceiver.Take, True);
 
@@ -611,7 +651,7 @@ begin
   Result.DetailType := FStore.DetailTypeName(AHead.DetailType);
   Result.Tag := FStore.TagName(AHead.Tag);
   Result.Source := FStore.SourceName(AHead.Source);
-  Result.Text := if Length(AText) > ShownLetters then Copy(AText, 1, ShownLetters) + '…' else AText;
+  Result.Text := if Length(AText) > FShownLetters then Copy(AText, 1, FShownLetters) + '…' else AText;
   Result.Detail := '';
 end;
 
@@ -621,7 +661,7 @@ begin
     Exit;
 
   var Entry := FView[AIndex];
-  AEntry := ShownEntry(Entry, FStore.Head(Entry), FStore.Text(Entry));
+  AEntry := if FFindingWhole then StoredEntry(Entry) else ShownEntry(Entry, FStore.Head(Entry), FStore.Text(Entry));
 end;
 
 { what the headers' lists offer: every tag and program there has been, those of entries filtered out too }
@@ -699,7 +739,10 @@ begin
   var Selected := SourceCombo.ItemIndex;
   FView.Source := if Selected <= 0 then '' else FSources[Selected - 1];
   FView.Hide(Viewer.Filter.ExcludedTags, Viewer.Filter.ExcludedSources);
-  FView.Fill;
+  { what can be judged in a moment now, the rest at the timer's ticks (a search reads every message from the disk) }
+  { the newest first when they are at the top: what is in sight comes first either way }
+  FView.BeginFill(Viewer.NewestFirst);
+  FView.FillSome(FillMilliseconds);
 
   Viewer.VirtualReset(FView.Count);
   FFindPlace := -1;
@@ -990,12 +1033,20 @@ begin
     Exit;
   end;
 
-  { the list tries its lines with the search, selects the one found and brings it into view }
-  var Found := Viewer.FindEntry(
-    function(AEntry: TLogEntry): Boolean
-    begin
-      Result := Query.Matches(LowerCase(AEntry.Tag + ' ' + AEntry.Text));
-    end, AForward);
+  { the list tries its lines with the search, selects the one found and brings it into view. The lines are given
+    whole meanwhile (ViewerGetEntry): the search looks where the filter does, in the detail and past a long
+    message's start }
+  var Found: Boolean;
+  FFindingWhole := True;
+  try
+    Found := Viewer.FindEntry(
+      function(AEntry: TLogEntry): Boolean
+      begin
+        Result := Query.Matches(LowerCase(AEntry.Tag + #10 + AEntry.Text + #10 + AEntry.Detail));
+      end, AForward);
+  finally
+    FFindingWhole := False;
+  end;
   if Found then
   begin
     ShowDetail;
@@ -1354,6 +1405,12 @@ begin
       try
 begin
           { the lines of a log file, each entry whole: the message and the detail from the store }
+          { all of them: those not judged yet too }
+          if FView.Filling then
+          begin
+            FView.FillSome(MaxInt);
+            Viewer.VirtualCount := FView.Count;
+          end;
           var Writer := TStreamWriter.Create(Dialog.FileName, False, TEncoding.UTF8);
           try
             for var I := 0 to FView.Count - 1 do
@@ -1642,33 +1699,55 @@ end;
 
 procedure TMainWindow.OptionsExecute(Sender: TObject);
 begin
-  var Kept := Settings;
-  var Language := Kept.Language;
+  { what the window has now goes to the settings first: the options show it, and write it back }
+  KeepSettings;
+  var Language := Settings.Language;
   if not EditOptions(Self) then
     Exit;
 
-  if Kept.Language <> Language then
+  if Settings.Language <> Language then
     ShowLanguage;
+  ApplyOptions;
+end;
+
+{ the settings as the options left them, to the window: what was not changed is set to what it is already }
+procedure TMainWindow.ApplyOptions;
+begin
+  var Kept := Settings;
+  if Ord(Application.ColorScheme) <> Kept.ColorScheme then
+  begin
+    Application.ColorScheme := TColorScheme(Kept.ColorScheme);
+    ThemeButton.IconName := if Kept.ColorScheme = Ord(csDark) then 'theme-dark' else 'theme-light';
+  end;
 
   { where the viewer listens: what the command line named stays for this run }
   var Pipe := if Kept.PipeName = '' then LogRelayPipeName else Kept.PipeName;
-  if not FPipeFixed and (Pipe <> FPipeName) then
-  begin
+  var PipeWanted := Kept.UsePipe;
+  var UdpWanted := Kept.UseUdp;
+  if not FPipeFixed then
     FPipeName := Pipe;
-    if ActPipe.Checked then
-      StartPipe;
-  end;
   var Port: Word := if (Kept.UdpPort > 0) and (Kept.UdpPort <= High(Word)) then Kept.UdpPort else LOG_RELAY_UDP_PORT;
   if not FUdpFixed then
     FUdpPort := Port;
-  FUdpAny := Kept.UdpAny;
+
+  { the list and the detail window; this sets the receiving's checks to the settings too }
+  ApplySettings;
   ActUdpAny.Checked := FUdpAny;
-  if ActUdp.Checked then
-    StartUdp;
+  FillViewer;
+
+  if FReceiver.PipeActive and (not PipeWanted or (FReceiver.PipeName <> FPipeName)) then
+    FReceiver.StopPipe;
+  if PipeWanted and not FReceiver.PipeActive then
+    StartPipe;
+  if UdpWanted then
+    StartUdp
+  else if FReceiver.UdpActive then
+    FReceiver.StopUdp;
 
   CheckRegularly(Kept.CheckUpdates);
   OpenArchive;
   FStore.SetLimits(Kept.MaxStored, Int64(Kept.MaxStoredMB) * 1024 * 1024);
+  ShowDetail;
   ShowStatus;
 end;
 

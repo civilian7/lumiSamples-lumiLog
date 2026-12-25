@@ -141,15 +141,26 @@ A chosen line is shown below with its time, level, tag, message and detail.
 
 **Tools > Options**.
 
-| Option | Default |
-|---|---|
-| Language | as in Windows |
-| Pipe name | `LumiLogRelay` |
-| UDP port | 51515 |
-| Receive from other computers too, addresses to receive from | off, empty |
-| Keep received logs in files, days kept | on, 30 days (0 keeps them for ever) |
-| Entries kept | 2 million, 2048 MB |
-| Check for new versions automatically | on |
+| Page | Option | Default |
+|---|---|---|
+| General | Language, theme | as in Windows |
+| | Check for new versions automatically | on |
+| List | Scroll with new entries | on |
+| | Newest entries first | off |
+| | Date, time, level, source and tag columns | all but the date |
+| | Line numbers, lines between rows | off |
+| Display | Time format | `14:03:27.123` |
+| | Date format | `2026-12-25` |
+| | Text size | default |
+| | Letters of a message shown | 400 (in the list; the detail pane shows all of it) |
+| | Show the detail pane, wrap its lines, lay JSON out over several lines | on, off, on |
+| Receiving | Receive by pipe, pipe name | on, `LumiLogRelay` |
+| | Receive by UDP, UDP port | on, 51515 |
+| | Receive from other computers too, addresses to receive from | off, empty |
+| Keeping | Keep received logs in files, days kept | on, 30 days (0 keeps them for ever) |
+| | Entries kept, megabytes kept | 2 million, 2048 MB |
+
+**OK** applies them at once. With **Newest entries first** the list is also filled from the newest entry.
 
 The language and the theme are also changed with the buttons in the title bar. The settings are kept in `%APPDATA%\lumiLog\settings.json`. `--pipe=` and `--udp=` on the command line come before the options for that run.
 

@@ -3,93 +3,260 @@ format 1
 form OptionsWindow: TOptionsWindow {
   Caption = "옵션"
   Width = 560
-  Height = 424
+  Height = 480
   BorderStyle = bsDialog
   StartPosition = spScreenCenter
 
-  LanguageLabel: TLabel {
-    Bounds = (20, 24, 170, 15)
-    Caption = "언어"
-  }
-  LanguageCombo: TComboBox {
-    Bounds = (200, 20, 200, 24)
-    ReadOnly = true
-    Items = """
-      Windows 설정에 따름
-      한국어
-      English
-      """
-    TabOrder = 0
-  }
-  UpdateCheck: TCheckBox {
-    Bounds = (200, 320, 320, 24)
-    Caption = "새 버전 자동 확인"
-    TabOrder = 12
-  }
-  PipeLabel: TLabel {
-    Bounds = (20, 60, 170, 15)
-    Caption = "파이프 이름"
-  }
-  PipeEdit: TEdit {
-    Bounds = (200, 56, 200, 24)
-    TabOrder = 1
-  }
-  PortLabel: TLabel {
-    Bounds = (20, 92, 170, 15)
-    Caption = "UDP 포트"
-  }
-  PortEdit: TSpinEdit {
-    Bounds = (200, 88, 100, 24)
-    Min = 1
-    Max = 65535
-    TabOrder = 2
-  }
-  AnyCheck: TCheckBox {
-    Bounds = (200, 120, 320, 24)
-    Caption = "다른 PC에서도 받기"
-    TabOrder = 3
-  }
-  AllowLabel: TLabel {
-    Bounds = (20, 152, 170, 15)
-    Caption = "받을 PC의 주소"
-  }
-  AllowEdit: TEdit {
-    Bounds = (200, 148, 320, 24)
-    TabOrder = 4
-  }
-  KeepCheck: TCheckBox {
-    Bounds = (200, 188, 320, 24)
-    Caption = "받은 로그를 파일로 보관"
-    TabOrder = 5
-  }
-  KeepDaysLabel: TLabel {
-    Bounds = (20, 220, 170, 15)
-    Caption = "보관 기간(일)"
-  }
-  KeepDaysEdit: TSpinEdit {
-    Bounds = (200, 216, 100, 24)
-    Max = 3650
-    TabOrder = 6
-  }
-  StoredLabel: TLabel {
-    Bounds = (20, 260, 170, 15)
-    Caption = "보관할 로그(건)"
-  }
-  StoredEdit: TSpinEdit {
-    Bounds = (200, 256, 140, 24)
-    Min = 1000
-    Max = 100000000
-    TabOrder = 7
-  }
-  StoredMBLabel: TLabel {
-    Bounds = (20, 292, 170, 15)
-    Caption = "보관 용량(MB)"
-  }
-  StoredMBEdit: TSpinEdit {
-    Bounds = (200, 288, 140, 24)
-    Min = 32
-    Max = 1048576
-    TabOrder = 8
+  Pages: TPageControl {
+    Align = alClient
+    ActivePage = GeneralPage
+    ActiveTabIndex = 0
+    GeneralPage: TPageTabSheet {
+      Align = alClient
+      Caption = "일반"
+      LanguageLabel: TLabel {
+        Bounds = (20, 24, 170, 15)
+        Caption = "언어"
+      }
+      LanguageCombo: TComboBox {
+        Bounds = (200, 20, 200, 24)
+        ReadOnly = true
+        Items = """
+          Windows 설정에 따름
+          한국어
+          English
+          """
+        TabOrder = 0
+      }
+      ThemeLabel: TLabel {
+        Bounds = (20, 56, 170, 15)
+        Caption = "테마"
+      }
+      ThemeCombo: TComboBox {
+        Bounds = (200, 52, 200, 24)
+        ReadOnly = true
+        Items = """
+          Windows 설정에 따름
+          밝게
+          어둡게
+          """
+        TabOrder = 1
+      }
+      UpdateCheck: TCheckBox {
+        Bounds = (200, 96, 320, 24)
+        Caption = "새 버전 자동 확인"
+        TabOrder = 2
+      }
+    }
+    ListPage: TPageTabSheet {
+      Align = alClient
+      Caption = "목록"
+      AutoScrollCheck: TCheckBox {
+        Bounds = (20, 20, 320, 24)
+        Caption = "새 로그를 따라 스크롤"
+        TabOrder = 3
+      }
+      NewestCheck: TCheckBox {
+        Bounds = (20, 52, 320, 24)
+        Caption = "최신 로그를 위에"
+        TabOrder = 4
+      }
+      DateCheck: TCheckBox {
+        Bounds = (20, 96, 320, 24)
+        Caption = "날짜 열"
+        TabOrder = 5
+      }
+      TimeCheck: TCheckBox {
+        Bounds = (20, 128, 320, 24)
+        Caption = "시각 열"
+        TabOrder = 6
+      }
+      LevelCheck: TCheckBox {
+        Bounds = (20, 160, 320, 24)
+        Caption = "레벨 열"
+        TabOrder = 7
+      }
+      SourceCheck: TCheckBox {
+        Bounds = (20, 192, 320, 24)
+        Caption = "출처 열"
+        TabOrder = 8
+      }
+      TagCheck: TCheckBox {
+        Bounds = (20, 224, 320, 24)
+        Caption = "태그 열"
+        TabOrder = 9
+      }
+      NumbersCheck: TCheckBox {
+        Bounds = (20, 256, 320, 24)
+        Caption = "줄 번호"
+        TabOrder = 30
+      }
+      GridCheck: TCheckBox {
+        Bounds = (20, 288, 320, 24)
+        Caption = "줄 사이 구분선"
+        TabOrder = 11
+      }
+    }
+    FormatPage: TPageTabSheet {
+      Align = alClient
+      Caption = "표시"
+      TimeFormatLabel: TLabel {
+        Bounds = (20, 24, 170, 15)
+        Caption = "시각 형식"
+      }
+      TimeFormatCombo: TComboBox {
+        Bounds = (200, 20, 200, 24)
+        ReadOnly = true
+        Items = """
+          14:03:27.123
+          14:03:27
+          14:03
+          """
+        TabOrder = 12
+      }
+      DateFormatLabel: TLabel {
+        Bounds = (20, 56, 170, 15)
+        Caption = "날짜 형식"
+      }
+      DateFormatCombo: TComboBox {
+        Bounds = (200, 52, 200, 24)
+        ReadOnly = true
+        Items = """
+          2026-12-25
+          12-25
+          26.12.25
+          """
+        TabOrder = 13
+      }
+      FontSizeLabel: TLabel {
+        Bounds = (20, 88, 170, 15)
+        Caption = "글자 크기"
+      }
+      FontSizeCombo: TComboBox {
+        Bounds = (200, 84, 200, 24)
+        ReadOnly = true
+        Items = """
+          기본
+          8
+          9
+          10
+          11
+          12
+          14
+          16
+          18
+          """
+        TabOrder = 14
+      }
+      LettersLabel: TLabel {
+        Bounds = (20, 120, 170, 15)
+        Caption = "메시지 표시 길이(글자)"
+      }
+      LettersEdit: TSpinEdit {
+        Bounds = (200, 116, 100, 24)
+        Min = 50
+        Max = 10000
+        TabOrder = 15
+      }
+      DetailCheck: TCheckBox {
+        Bounds = (200, 160, 320, 24)
+        Caption = "상세 창 보이기"
+        TabOrder = 16
+      }
+      WrapCheck: TCheckBox {
+        Bounds = (200, 192, 320, 24)
+        Caption = "상세 창에서 줄 바꿈"
+        TabOrder = 17
+      }
+      PrettyCheck: TCheckBox {
+        Bounds = (200, 224, 320, 24)
+        Caption = "JSON을 여러 줄로 정리"
+        TabOrder = 18
+      }
+    }
+    ReceivePage: TPageTabSheet {
+      Align = alClient
+      Caption = "받기"
+      PipeCheck: TCheckBox {
+        Bounds = (200, 20, 320, 24)
+        Caption = "파이프로 받기"
+        TabOrder = 19
+      }
+      PipeLabel: TLabel {
+        Bounds = (20, 56, 170, 15)
+        Caption = "파이프 이름"
+      }
+      PipeEdit: TEdit {
+        Bounds = (200, 52, 200, 24)
+        TabOrder = 20
+      }
+      UdpCheck: TCheckBox {
+        Bounds = (200, 96, 320, 24)
+        Caption = "UDP로 받기"
+        TabOrder = 21
+      }
+      PortLabel: TLabel {
+        Bounds = (20, 132, 170, 15)
+        Caption = "UDP 포트"
+      }
+      PortEdit: TSpinEdit {
+        Bounds = (200, 128, 100, 24)
+        Min = 1
+        Max = 65535
+        TabOrder = 22
+      }
+      AnyCheck: TCheckBox {
+        Bounds = (200, 160, 320, 24)
+        Caption = "다른 PC에서도 받기"
+        TabOrder = 23
+      }
+      AllowLabel: TLabel {
+        Bounds = (20, 196, 170, 15)
+        Caption = "받을 PC의 주소"
+      }
+      AllowEdit: TEdit {
+        Bounds = (200, 192, 320, 24)
+        TabOrder = 24
+      }
+    }
+    KeepPage: TPageTabSheet {
+      Align = alClient
+      Caption = "보관"
+      KeepCheck: TCheckBox {
+        Bounds = (200, 20, 320, 24)
+        Caption = "받은 로그를 파일로 보관"
+        TabOrder = 25
+      }
+      KeepDaysLabel: TLabel {
+        Bounds = (20, 56, 170, 15)
+        Caption = "보관 기간(일)"
+      }
+      KeepDaysEdit: TSpinEdit {
+        Bounds = (200, 52, 100, 24)
+        Max = 3650
+        TabOrder = 26
+      }
+      StoredLabel: TLabel {
+        Bounds = (20, 100, 170, 15)
+        Caption = "보관할 로그(건)"
+      }
+      StoredEdit: TSpinEdit {
+        Bounds = (200, 96, 140, 24)
+        Min = 1000
+        Max = 100000000
+        TabOrder = 27
+      }
+      StoredMBLabel: TLabel {
+        Bounds = (20, 132, 170, 15)
+        Caption = "보관 용량(MB)"
+      }
+      StoredMBEdit: TSpinEdit {
+        Bounds = (200, 128, 140, 24)
+        Min = 32
+        Max = 1048576
+        TabOrder = 28
+      }
+    }
   }
   Footer: TPanel {
     Bounds = (0, 0, 560, 52)
@@ -101,7 +268,7 @@ form OptionsWindow: TOptionsWindow {
       Variant = bvPrimary
       Default = true
       ModalResult = 1
-      TabOrder = 10
+      TabOrder = 100
     }
     CancelButton: TButton {
       Bounds = (444, 10, 96, 30)
@@ -109,7 +276,7 @@ form OptionsWindow: TOptionsWindow {
       Caption = "취소"
       Cancel = true
       ModalResult = 2
-      TabOrder = 11
+      TabOrder = 101
     }
   }
 }

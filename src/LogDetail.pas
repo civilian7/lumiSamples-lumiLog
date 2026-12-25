@@ -13,6 +13,8 @@ uses
 {$ENDREGION}
 
 const
+  { a text longer than this is not looked at for JSON: laying it out would hold the window for too long }
+  MaxPrettyLetters = 2000000;
   SyntaxText = 'SYNTAX_TEXT';
   SyntaxJson = 'SYNTAX_JSON';
 
@@ -51,6 +53,9 @@ uses
 function SplitJson(const AText: string; out ABefore, APretty: string): Boolean;
 begin
   Result := False;
+  if Length(AText) > MaxPrettyLetters then
+    Exit;
+
   var Start := 0;
   for var I := 1 to Length(AText) do
     if (AText[I] = '{') or (AText[I] = '[') then

@@ -1,7 +1,7 @@
 {
 	"main": "src/lumiLog.fpr",
 	"title": "lumiLog",
-	"versionInfo": { "version": "1.1.1" },
+	"versionInfo": { "version": "1.1.2" },
 	"paths": [
 		"src",
 		"../lumi/tools/launcher/src"

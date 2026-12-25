@@ -5,7 +5,8 @@ unit LogView;
 
   No window here: the main window sets the choices and shows the lines (a virtual list asks for each by its place).
   An entry is judged by its head, which is in memory; its message and detail are read from the disk only when
-  something is searched. }
+  something is searched. That takes time with a large store, so the entries can be judged a part at a time
+  (BeginFill, FillSome), the window alive between the parts. }
 
 interface
 
@@ -14,6 +15,7 @@ uses
   System.SysUtils,
   System.Classes,
   System.Generics.Collections,
+  System.Diagnostics,
   System.Log,
   LogStore,
   LogQuery;
@@ -24,6 +26,10 @@ type
   private
     FStore: TLogStore;
     FShown: TList<Int64>;
+    { while the entries are judged from the newest back: those found so far, the newest first. They come before
+      FShown's, which are then the ones that came in meanwhile }
+    FBack: TList<Int64>;
+    FBackwards: Boolean;
     FLevels: TLogLevels;
     FFrom: TDateTime;
     FSource: string;
@@ -36,6 +42,9 @@ type
     { the names hidden, by their numbers in the store; a number past the end is one not looked at yet }
     FHiddenTags: TArray<Boolean>;
     FHiddenSources: TArray<Boolean>;
+    { the entries are being judged again: from FFillNext on they are still to be looked at }
+    FFilling: Boolean;
+    FFillNext: Int64;
     function TagHidden(ANumber: Integer): Boolean;
     function SourceHidden(ANumber: Integer): Boolean;
     function GetCount: Integer;
@@ -54,7 +63,16 @@ type
     function TextShown(const ATag, AText, ADetail: string): Boolean;
     { every entry of the store judged again }
     procedure Fill;
-    { AEntry was just added to the store, with these texts: taken when it is let through. True: taken }
+    { the same a part at a time: BeginFill empties the view, and FillSome judges entries for about AMilliseconds,
+      the oldest first, or with ANewestFirst the newest first (a list with the newest at the top then has its
+      top at once, and grows downwards). True: all are judged. Meanwhile the view has those judged so far }
+    procedure BeginFill(ANewestFirst: Boolean = False);
+    function FillSome(AMilliseconds: Integer): Boolean;
+    property Filling: Boolean read FFilling;
+    { the filling going on began at the newest entry }
+    property FillingBackwards: Boolean read FBackwards;
+    { AEntry was just added to the store, with these texts: taken when it is let through. True: taken. While the
+      entries are being judged again it is left for that to come to }
     function Add(AEntry: Int64; const AReceived: TLogEntry): Boolean;
     { the entries the store has dropped leave: how many, all at the start }
     function DropGone: Integer;
@@ -79,6 +97,7 @@ begin
   inherited Create;
   FStore := AStore;
   FShown := TList<Int64>.Create;
+  FBack := TList<Int64>.Create;
   FClosed := TDictionary<string, Int64>.Create;
   FHiddenTagNames := TStringList.Create;
   FHiddenSourceNames := TStringList.Create;
@@ -88,6 +107,7 @@ end;
 destructor TLogView.Destroy;
 begin
   FShown.Free;
+  FBack.Free;
   FClosed.Free;
   FHiddenTagNames.Free;
   FHiddenSourceNames.Free;
@@ -163,19 +183,82 @@ end;
 
 procedure TLogView.Fill;
 begin
-  var Search := Searching;
+  BeginFill;
+  FillSome(MaxInt);
+end;
+
+procedure TLogView.BeginFill(ANewestFirst: Boolean);
+begin
   FShown.Clear;
-  for var Entry := FStore.First to FStore.First + FStore.Count - 1 do
+  FBack.Clear;
+  FBackwards := ANewestFirst;
+  FFillNext := if ANewestFirst then FStore.First + FStore.Count - 1 else FStore.First;
+  FFilling := True;
+end;
+
+function TLogView.FillSome(AMilliseconds: Integer): Boolean;
+const
+  { entries between two looks at the clock }
+  Batch = 256;
+begin
+  if not FFilling then
+    Exit(True);
+
+  var Search := Searching;
+  var Watch := TStopwatch.StartNew;
+  var Judged := 0;
+  if FBackwards then
   begin
+    { down to the oldest the store has now; what comes in meanwhile is newer than all of these (Add) }
+    while FFillNext >= FStore.First do
+    begin
+      var Entry := FFillNext;
+      var Head := FStore.Head(Entry);
+      if HeadShown(Entry, Head) and
+        (not Search or TextShown(FStore.TagName(Head.Tag), FStore.Text(Entry), FStore.Detail(Entry))) then
+        FBack.Add(Entry);
+      Dec(FFillNext);
+
+      Inc(Judged);
+      if (Judged mod Batch = 0) and (Watch.ElapsedMilliseconds >= AMilliseconds) then
+        Exit(False);
+    end;
+
+    { in one list again, the oldest first }
+    FBack.Reverse;
+    FBack.AddRange(FShown);
+    var Whole := FBack;
+    FBack := FShown;
+    FShown := Whole;
+    FBack.Clear;
+    FBackwards := False;
+    FFilling := False;
+    Exit(True);
+  end;
+
+  { the store's end is looked at each time: what comes in meanwhile is judged here too }
+  while FFillNext < FStore.First + FStore.Count do
+  begin
+    var Entry := FFillNext;
     var Head := FStore.Head(Entry);
     if HeadShown(Entry, Head) and
       (not Search or TextShown(FStore.TagName(Head.Tag), FStore.Text(Entry), FStore.Detail(Entry))) then
       FShown.Add(Entry);
+    Inc(FFillNext);
+
+    Inc(Judged);
+    if (Judged mod Batch = 0) and (Watch.ElapsedMilliseconds >= AMilliseconds) then
+      Exit(False);
   end;
+  FFilling := False;
+  Result := True;
 end;
 
 function TLogView.Add(AEntry: Int64; const AReceived: TLogEntry): Boolean;
 begin
+  if FFilling and not FBackwards then
+    Exit(False);
+
   Result := HeadShown(AEntry, FStore.Head(AEntry)) and
     (not Searching or TextShown(AReceived.Tag, AReceived.Text, AReceived.Detail));
   if Result then
@@ -185,25 +268,38 @@ end;
 function TLogView.DropGone: Integer;
 begin
   Result := 0;
-  while (Result < FShown.Count) and (FShown[Result] < FStore.First) do
+  { the oldest: at FBack's end while that is filled }
+  while (Result < FBack.Count) and (FBack[FBack.Count - 1 - Result] < FStore.First) do
     Inc(Result);
   if Result > 0 then
-    FShown.DeleteRange(0, Result);
+    FBack.DeleteRange(FBack.Count - Result, Result);
+
+  var Front := 0;
+  while (Front < FShown.Count) and (FShown[Front] < FStore.First) do
+    Inc(Front);
+  if Front > 0 then
+    FShown.DeleteRange(0, Front);
+  Inc(Result, Front);
+  if FFilling and not FBackwards and (FFillNext < FStore.First) then
+    FFillNext := FStore.First;
 end;
 
 procedure TLogView.Clear;
 begin
   FShown.Clear;
+  FBack.Clear;
+  FBackwards := False;
+  FFilling := False;
 end;
 
 function TLogView.GetCount: Integer;
 begin
-  Result := FShown.Count;
+  Result := FBack.Count + FShown.Count;
 end;
 
 function TLogView.GetItem(APlace: Integer): Int64;
 begin
-  Result := FShown[APlace];
+  Result := if APlace < FBack.Count then FBack[FBack.Count - 1 - APlace] else FShown[APlace - FBack.Count];
 end;
 
 end.
