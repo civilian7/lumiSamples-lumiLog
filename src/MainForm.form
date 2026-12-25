@@ -365,6 +365,13 @@ form MainWindow: TMainWindow {
         AutoSizeToText = true
         PanelAlign = spaRight
       }
+      {
+        Name = "sponsor"
+        IconName = "heart"
+        IconColor = 10641883  // #db61a2
+        AutoSizeToText = true
+        PanelAlign = spaRight
+      }
     ]
   }
   DetailPanel: TPanel {

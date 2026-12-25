@@ -54,6 +54,16 @@ LUMI_LOG_RELAY=udp://192.168.0.10:51515
 
 로그를 남기는 스레드는 항목을 큐에 넣기만 합니다. JSON으로 바꾸고 보내는 일은 뒤 스레드가 합니다. 뷰어가 없거나 느려서 큐(5만 건)가 차면 오래된 것부터 버리고 버린 건수를 뷰어에 알립니다.
 
+환경 변수 `LUMI_LOG_MASK=1`을 주거나 옵션의 `Mask`를 켜면 비밀번호, 토큰, 이메일 주소 같은 값을 보내기 전에 별표로 바꿉니다. 기본은 꺼져 있습니다. 가리는 규칙은 다른 언어 클라이언트와 같고 [clients/README.md](clients/README.md#민감-정보-가리기)에 있습니다.
+
+```pascal
+var Options := TLogRelayOptions.Default;
+Options.Mask := True;
+TLogRelay.Install('app', Options);
+
+var Line := TLogRelay.MaskText('password=hunter2');   // 'password=****'
+```
+
 ### 다른 언어
 
 `clients` 폴더에 언어마다 파일이 하나씩 있습니다. 외부 라이브러리가 필요 없어서 프로젝트에 파일만 넣으면 됩니다.
@@ -128,6 +138,7 @@ NOT, AND, OR 순서로 묶이고 대소문자는 가리지 않습니다.
 
 - **저장한 필터**: **보기 > 저장한 필터**(Ctrl+Shift+F)에서 지금의 출처·레벨·태그·검색을 이름 붙여 저장하고 다시 부릅니다.
 - **오류와 경고 건수**: 상태 표시줄의 `오류 N`, `경고 N`을 누르면 그 레벨 이상만 남고 다시 누르면 풀립니다.
+- **후원**: 상태 표시줄 오른쪽 끝의 `♥ 후원`을 누르면 GitHub Sponsors 페이지가 브라우저로 열립니다.
 - **강조**: 옵션의 **강조**에 단어나 `/정규식/`을 적고 색을 고르면 메시지의 그 부분에 색이 입혀집니다. 여섯 개까지 둡니다.
 
 ### 상세 창
@@ -217,6 +228,12 @@ cd E:\ide\lumi
 | `launcher` | 업데이트를 받아 바꿔 주는 런처 |
 | `tests\unit` | 단위 시험 (검색 식, 로그 파일의 줄, 디스크 저장소, 받을 주소) |
 | `tests\sender` | 시험용 송신기 |
+
+## 후원
+
+lumiLog는 무료이고 소스를 공개합니다. 도움이 되었다면 후원으로 응원해 주세요. 후원금은 lumiLog와 다른 오픈소스 프로젝트를 계속 만들고 고치는 데 씁니다.
+
+[♥ GitHub Sponsors에서 후원하기](https://github.com/sponsors/civilian7) · [후원해 주신 분들](https://github.com/civilian7#후원해-주신-분들--sponsors)
 
 ## 라이선스
 

@@ -32,6 +32,7 @@ uses
   Vcl.Bar,
   Vcl.Timers,
   Vcl.StatusBar,
+  Vcl.Svg,
   Vcl.Panel,
   Vcl.Labels,
   Vcl.Edit,
@@ -327,7 +328,7 @@ uses
 {$R *.form}
 
 const
-  AppVersion = '1.3.1';
+  AppVersion = '1.3.2';
   SpoolFolder = 'spool';
   DateFormat = 'yyyy-mm-dd';
   TimeFormat = 'hh:nn:ss.zzz';
@@ -374,6 +375,8 @@ const
   HeadLineHeight = 18;
   HeadPadding = 8;
   SNotFound = '찾을 수 없습니다: %s';
+  SSponsor = '후원';
+  SSponsorHint = '이 프로그램이 도움이 되었다면 후원으로 응원해 주세요 — GitHub Sponsors 를 엽니다';
   SErrors = '오류 %d';
   SWarnings = '경고 %d';
   SSelected = '%d줄 선택  ·  간격 %s';
@@ -476,6 +479,9 @@ begin
   { the rules are the user's marks and the regular expressions searched for (ApplyHighlights): none of the
     control's own }
   Viewer.HighlightRules.Clear;
+  { the heart of the status bar's sponsor panel: the registry has none }
+  TSvgIconRegistry.Add('heart', 'M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09'
+    + 'C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z');
   StatusBar.OnPanelClick := StatusPanelClick;
   Viewer.OnContextPopup := ViewerContextPopup;
   DetailPanel.OnContextPopup := DetailContextPopup;
@@ -923,6 +929,10 @@ end;
   while paused) and the pin, down while new entries do not move the list }
 procedure TMainWindow.ShowButtons;
 begin
+  var Sponsor := StatusBar.Panels.Find('sponsor');
+  Sponsor.Text := Tr(SSponsor);
+  Sponsor.Hint := Tr(SSponsorHint);
+
   ListenButton.IconName := if FPaused then 'play' else 'pause';
   ListenButton.Hint := if FPaused then Tr(SListenStart) else Tr(SListenPause);
   ListenButton.Down := FPaused;
@@ -1511,7 +1521,15 @@ end;
 { the errors' count or the warnings' pressed: those levels only (a warning and worse), and all again at the
   next press }
 procedure TMainWindow.StatusPanelClick(Sender: TObject; APanelIndex: Integer);
+const
+  SponsorPage = 'https://github.com/sponsors/civilian7';
 begin
+  if APanelIndex = StatusBar.Panels.Find('sponsor').Index then
+  begin
+    ShellExecuteW(0, 'open', SponsorPage, nil, nil, SW_SHOWNORMAL);
+    Exit;
+  end;
+
   var Wanted: TLogLevels;
   if APanelIndex = StatusBar.Panels.Find('errors').Index then
     Wanted := [llError, llFatal]

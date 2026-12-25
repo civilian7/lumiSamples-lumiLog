@@ -161,3 +161,5 @@ WARNING 이상	WARNING and worse
 태그 "%s"만 보기	Only Tag "%s"
 태그 "%s" 숨기기	Hide Tag "%s"
 이 열 필터...	Filter This Column...
+후원	Sponsor
+이 프로그램이 도움이 되었다면 후원으로 응원해 주세요 — GitHub Sponsors 를 엽니다	If this program helps you, consider sponsoring it — opens GitHub Sponsors

@@ -54,6 +54,16 @@ LUMI_LOG_RELAY=udp://192.168.0.10:51515
 
 The thread that logs only puts the entry in a queue. A background thread makes the JSON and sends it. When the queue (50,000 entries) is full because the viewer is slow or absent, the oldest entries are dropped and the viewer is told how many.
 
+The environment variable `LUMI_LOG_MASK=1`, or `Mask` in the options, replaces values such as passwords, tokens and e-mail addresses by stars before they are sent. It is off by default. The rules are those of the clients for other languages: see [clients/README.en.md](clients/README.en.md#masking-sensitive-values).
+
+```pascal
+var Options := TLogRelayOptions.Default;
+Options.Mask := True;
+TLogRelay.Install('app', Options);
+
+var Line := TLogRelay.MaskText('password=hunter2');   // 'password=****'
+```
+
 ### Other languages
 
 The `clients` folder has one file for each language. They need no library: add the file to your project.
@@ -128,6 +138,7 @@ Enter (Ctrl+R) in the search box fixes the search, and the next one looks only w
 
 - **Kept filters**: **View > Kept Filters** (Ctrl+Shift+F) keeps the source, levels, tags and searches as they are under a name, and brings them back.
 - **Errors and warnings**: `Errors N` and `Warnings N` in the status bar show only that level and worse when pressed, and everything again at the next press.
+- **Sponsor**: `♥ Sponsor` at the right end of the status bar opens the GitHub Sponsors page in the browser.
 - **Marks**: a word or a `/regular expression/` with a colour on the **Marks** page of the options colours that part of the messages. Up to six.
 
 ### The detail pane
@@ -217,6 +228,12 @@ The program is `bin\lumiLog.exe`.
 | `launcher` | the launcher that fetches and installs updates |
 | `tests\unit` | unit tests (search expressions, a log file's lines, the store on the disk, addresses to receive from) |
 | `tests\sender` | a sender for trying it out |
+
+## Sponsoring
+
+lumiLog is free and open source. If it helps you, consider sponsoring it. Sponsorship goes into building and maintaining lumiLog and my other open-source projects.
+
+[♥ Sponsor on GitHub Sponsors](https://github.com/sponsors/civilian7) · [Sponsors](https://github.com/civilian7#후원해-주신-분들--sponsors)
 
 ## License
 
