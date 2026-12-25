@@ -1,0 +1,168 @@
+# lumiLog
+
+[한국어](README.md) | English
+
+A log viewer for Windows that receives the logs programs send and shows them. Made with [lumiStudio](https://lumistudio.dev).
+
+It was made to move the drawing and searching of logs out of the program. The program only puts its log entries in a queue; showing, searching and keeping them is the viewer's work. A slow viewer, or none at all, does not stop the program.
+
+## What it does
+
+- Receives the logs of programs on the same computer by a named pipe, and those of other computers by UDP.
+- Follows a log file to its end as it grows.
+- Shows the logs of several programs in one list, filtered by program, level, tag and search text.
+- Searches with AND, OR, NOT, parentheses and quotation marks, and searches again within the results.
+- Shows the whole entry in a detail pane: JSON laid out and coloured, binary data as hex.
+- Keeps what it received in a file a day for each program, to be opened again later.
+- Takes millions of entries without much memory: the texts stay on the disk and are read when needed.
+- Korean and English, light and dark themes.
+- Programs in other languages (C#, Java, Rust, Delphi) can send their logs too.
+
+## Sending logs
+
+### A lumi program
+
+```pascal
+uses System.Log, System.Log.Relay;
+
+TLogRelay.Install;                       // to the viewer on the same computer
+TLog.Instance.Info('started', 'app');
+```
+
+Where the logs go is changed by an environment variable, without building again.
+
+```
+LUMI_LOG_RELAY=pipe://name
+LUMI_LOG_RELAY=udp://192.168.0.10:51515
+```
+
+The thread that logs only puts the entry in a queue. A background thread makes the JSON and sends it. When the queue (50,000 entries) is full because the viewer is slow or absent, the oldest entries are dropped and the viewer is told how many.
+
+### Other languages
+
+The `clients` folder has one file for each language. They need no library: add the file to your project.
+
+| Language | File | Use |
+|---|---|---|
+| C# | `clients/csharp/LumiLog.cs` | `LumiLog.Start("MyApp"); LumiLog.Info("db", "connected");` |
+| Java | `clients/java/LumiLog.java` | `LumiLog.start("MyApp"); LumiLog.info("db", "connected");` |
+| Rust | `clients/rust/lumilog.rs` | `lumilog::start("MyApp"); lumilog::info("db", "connected");` |
+| Delphi | `clients/delphi/LumiLogClient.pas` | `LumiLogStart('MyApp'); LumiLogInfo('db', 'connected');` |
+
+They work as the lumi side does: a queue, a background thread that sends in batches, and a new attempt every second while there is no viewer. Call `Stop` when the program ends: it sends what is left.
+
+From any other language, write one JSON object to the pipe or send it by UDP. The format is in [clients/PROTOCOL.md](clients/PROTOCOL.md) (in Korean).
+
+## Using the viewer
+
+```
+lumiLog [file.log ...] [--pipe=name] [--udp=port] [--udp-any] [--no-pipe] [--no-udp] [--new]
+```
+
+| Option | Meaning |
+|---|---|
+| `--pipe=name` | the pipe to receive by (default `LumiLogRelay`) |
+| `--udp=port` | the UDP port to receive by (default 51515) |
+| `--udp-any` | receive from other computers too |
+| `--no-pipe`, `--no-udp` | do not receive by pipe, or by UDP |
+| `--new` | a viewer of its own beside the one that runs |
+
+Starting the viewer while one runs opens no new window: the files on the command line are opened by the viewer that runs. With `--new`, or with `--pipe=` or `--udp=` to listen elsewhere, a second viewer starts.
+
+### Receiving
+
+- At first the pipe `LumiLogRelay` and UDP port 51515 are open. UDP takes only what this computer sends.
+- For the logs of other computers, turn on **Receive > From Other Computers Too**. With addresses (`10.1.2.3`) or their beginnings (`192.168.0.`) in the option **Addresses to receive from**, only those computers are heard.
+- Open a log file with **File > Open Log File**, or drop it on the window.
+- The button at the top left pauses listening. What comes in meanwhile is kept, and appears in the list when the button is pressed again.
+- The pin button beside it keeps the position: new entries do not move the place you are reading.
+
+### Filtering and searching
+
+- **Program**: the logs of one program only. Ctrl+W takes the chosen program out of the list.
+- **Level, Tag**: chosen with the ▼ in the list's headers, as in a spreadsheet.
+- **View > Range**: all, from now, the last 5 minutes, the last hour, today.
+- **Search**: looks in the message, the tag and the detail. Only the matching lines stay, with the matching text marked. Ctrl+F goes to the search box; F3 and Shift+F3 go to the next and the previous line.
+
+| Search | Meaning |
+|---|---|
+| `timeout error` | both (a space is AND) |
+| `timeout OR refused`, `timeout \| refused` | either |
+| `error NOT retry`, `error -retry`, `error !retry` | the first without the second |
+| `(db OR http) error` | grouping |
+| `"connection reset"` | a phrase |
+
+NOT binds first, then AND, then OR. Upper and lower case are the same.
+
+Enter (Ctrl+R) in the search box fixes the search, and the next one looks only within its results. Esc undoes the last fixed search, Ctrl+Shift+R all of them.
+
+### The detail pane
+
+A chosen line is shown below with its time, level, tag, message and detail.
+
+- A message or detail that is JSON is laid out. XML, HTML, SQL and YAML are coloured too.
+- Binary detail, and a message with control characters, is shown as hex.
+- The toolbar copies (all, the message, the detail), saves to a file, wraps lines, and shows the raw text or the hex view.
+
+### Columns and bookmarks
+
+- **View > Columns** shows or hides the date, time, level and tag columns.
+- Ctrl+Shift+digit on a line sets or clears a bookmark, Ctrl+digit goes to it, F2 to the next one.
+
+### Saving and keeping
+
+- **File > Save Shown Entries** writes what the list shows now as a log file, details included.
+- What came by pipe and UDP is also kept in `%LOCALAPPDATA%\lumiLog\received\<program>\yyyymmdd.log`. **File > Open Kept Logs** (Ctrl+Shift+O) lets you choose a program and its days. Files older than 30 days are deleted.
+
+### Options
+
+**Tools > Options**.
+
+| Option | Default |
+|---|---|
+| Language | as in Windows |
+| Pipe name | `LumiLogRelay` |
+| UDP port | 51515 |
+| Receive from other computers too, addresses to receive from | off, empty |
+| Keep received logs in files, days kept | on, 30 days (0 keeps them for ever) |
+| Entries kept | 2 million, 2048 MB |
+| Entries in the list | 200,000 |
+| Check for new versions automatically | on |
+
+The language and the theme are also changed with the buttons in the title bar. The settings are kept in `%APPDATA%\lumiLog\settings.json`. `--pipe=` and `--udp=` on the command line come before the options for that run.
+
+## How many entries are handled
+
+The messages and details received are written to temporary files on the disk (`%LOCALAPPDATA%\lumiLog\Cache\spool`). Memory holds 32 bytes for each entry (time, level, tag, place in the file). The list holds only the newest of the entries the filters let through, and the whole text of a chosen line is read from the file. The level, the program and the search look through everything that is kept.
+
+Over the limits, the oldest entries are dropped. The temporary files are deleted when the viewer ends.
+
+## Building
+
+lumiStudio is needed. Clone this repository beside the lumiStudio checkout (`lumi`).
+
+```
+E:\ide\lumi        lumiStudio
+E:\ide\lumiLog     this repository
+```
+
+```powershell
+cd E:\ide\lumi
+.\bin\lumi.exe build ..\lumiLog\lumiLog.lumiproj
+.\bin\lumi.exe tests ..\lumiLog\tests\unit\LogTests.lumiproj          # unit tests
+.\bin\lumi.exe build ..\lumiLog\tests\sender\LogSender.lumiproj      # a sender for trying it out
+```
+
+The program is `bin\lumiLog.exe`.
+
+| Folder | Contents |
+|---|---|
+| `src` | the viewer |
+| `clients` | clients for other languages, and the protocol |
+| `launcher` | the launcher that fetches and installs updates |
+| `tests\unit` | unit tests (search expressions, a log file's lines, the store on the disk, addresses to receive from) |
+| `tests\sender` | a sender for trying it out |
+
+## License
+
+[MIT](LICENSE)

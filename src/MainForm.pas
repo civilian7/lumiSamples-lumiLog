@@ -11,7 +11,7 @@ interface
 
 { The list's date column and the widths of its columns (TLogViewer: Visibility.ShowDate, ColumnWidth,
   OnColumnResized). Until the library has them the define stays off: the date is then shown in the time's column. }
-{.$DEFINE LOGVIEWER_COLUMNS}
+{$DEFINE LOGVIEWER_COLUMNS}
 
 
 {$REGION 'uses'}
