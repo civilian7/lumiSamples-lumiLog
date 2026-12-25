@@ -143,6 +143,9 @@ form MainWindow: TMainWindow {
                 Action = ActColumnLevel
               }
               {
+                Action = ActColumnSource
+              }
+              {
                 Action = ActColumnTag
               }
             ]
@@ -522,6 +525,10 @@ form MainWindow: TMainWindow {
     }
     ActColumnLevel: TAction {
       Caption = "레벨(&L)"
+      OnExecute = ColumnExecute
+    }
+    ActColumnSource: TAction {
+      Caption = "출처(&S)"
       OnExecute = ColumnExecute
     }
     ActColumnTag: TAction {

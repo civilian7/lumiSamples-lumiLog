@@ -37,8 +37,6 @@ type
     StoredEdit: TSpinEdit;
     StoredMBLabel: TLabel;
     StoredMBEdit: TSpinEdit;
-    ShownLabel: TLabel;
-    ShownEdit: TSpinEdit;
     UpdateCheck: TCheckBox;
     Footer: TPanel;
     OkButton: TButton;
@@ -98,7 +96,6 @@ begin
   KeepDaysEdit.Value := Kept.KeepDays;
   StoredEdit.Value := Kept.MaxStored;
   StoredMBEdit.Value := Kept.MaxStoredMB;
-  ShownEdit.Value := Kept.MaxShown;
   UpdateCheck.Checked := Kept.CheckUpdates;
 end;
 
@@ -117,7 +114,6 @@ begin
   Kept.KeepDays := Round(KeepDaysEdit.Value);
   Kept.MaxStored := Round(StoredEdit.Value);
   Kept.MaxStoredMB := Round(StoredMBEdit.Value);
-  Kept.MaxShown := Round(ShownEdit.Value);
   Kept.CheckUpdates := UpdateCheck.Checked;
 end;
 

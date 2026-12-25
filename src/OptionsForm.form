@@ -3,7 +3,7 @@ format 1
 form OptionsWindow: TOptionsWindow {
   Caption = "옵션"
   Width = 560
-  Height = 452
+  Height = 424
   BorderStyle = bsDialog
   StartPosition = spScreenCenter
 
@@ -22,7 +22,7 @@ form OptionsWindow: TOptionsWindow {
     TabOrder = 0
   }
   UpdateCheck: TCheckBox {
-    Bounds = (200, 348, 320, 24)
+    Bounds = (200, 320, 320, 24)
     Caption = "새 버전 자동 확인"
     TabOrder = 12
   }
@@ -90,16 +90,6 @@ form OptionsWindow: TOptionsWindow {
     Min = 32
     Max = 1048576
     TabOrder = 8
-  }
-  ShownLabel: TLabel {
-    Bounds = (20, 324, 170, 15)
-    Caption = "목록에 올릴 로그(건)"
-  }
-  ShownEdit: TSpinEdit {
-    Bounds = (200, 320, 140, 24)
-    Min = 1000
-    Max = 5000000
-    TabOrder = 9
   }
   Footer: TPanel {
     Bounds = (0, 0, 560, 52)

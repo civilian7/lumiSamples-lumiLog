@@ -1,6 +1,7 @@
 {
 	"main": "LogTests.fpr",
 	"paths": [
-		"../../src"
+		"../../src",
+		"../../../lumi/tools/launcher/src"
 	]
 }

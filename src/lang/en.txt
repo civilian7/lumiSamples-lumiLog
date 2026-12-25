@@ -72,7 +72,6 @@ lumiLog [파일.log ...] [--pipe=이름] [--udp=포트] [--udp-any] [--no-pipe] 
 듣기 시작	Start listening
 듣기 일시 중지	Pause listening
 위치 고정	Keep position
-맞는 %d건 중 최근 %d건을 표시	Showing the newest %1:d of %0:d matching entries
 (바이너리 %d바이트)	(binary, %d bytes)
 찾을 수 없습니다: %s	Not found: %s
 결과 내 검색: 	Search within results: 
@@ -87,7 +86,6 @@ UDP 포트	UDP port
 보관 기간(일)	Days kept
 보관할 로그(건)	Entries kept
 보관 용량(MB)	Megabytes kept
-목록에 올릴 로그(건)	Entries in the list
 확인	OK
 취소	Cancel
 이전 로그 열기	Open Kept Logs
@@ -100,3 +98,4 @@ UDP 포트	UDP port
 검색	Search
 메뉴	Menu
 새 버전: v%s	New version: v%s
+출처(&S)	&Source

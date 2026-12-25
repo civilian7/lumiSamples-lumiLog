@@ -27,16 +27,19 @@ type
     property ShowTime: Boolean = True;
     property ShowLevel: Boolean = True;
     property ShowTag: Boolean = True;
+    property ShowSource: Boolean = True;
     { the columns' widths as the user left them; 0: as wide as what is in them }
     property DateWidth: Integer;
     property TimeWidth: Integer;
     property LevelWidth: Integer;
     property TagWidth: Integer;
+    property SourceWidth: Integer;
 
     { the entries kept on the disk (about: the oldest file of them goes as a whole), the megabytes they may take,
       and the entries of them the list holds at a time: the newest that the filters let through }
     property MaxStored: Integer = 2000000;
     property MaxStoredMB: Integer = 2048;
+    { of 1.0, not used: the list shows all that the filters let through }
     property MaxShown: Integer = 200000;
 
     { what programs send is kept, a file a day for each program, and for how many days (0: for ever) }

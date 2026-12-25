@@ -49,6 +49,7 @@ type
     { the name's number; past the limit every new name is the empty one's }
     function NumberOf(const AName: string): Integer;
     function Name(ANumber: Integer): string;
+    function Names: TArray<string>;
   end;
 
   TLogStore = class
@@ -106,6 +107,9 @@ type
     function SourceName(ANumber: Integer): string;
     function TagName(ANumber: Integer): string;
     function DetailTypeName(ANumber: Integer): string;
+    { every name there has been, the empty one first }
+    function TagNames: TArray<string>;
+    function SourceNames: TArray<string>;
     { the oldest entry's number, and how many there are: First .. First + Count - 1 }
     property First: Int64 read FFirst;
     property Count: Integer read GetCount;
@@ -157,6 +161,11 @@ begin
   Result := FNames.Count;
   FNames.Add(AName);
   FNumbers.Add(AName, Result);
+end;
+
+function TNameTable.Names: TArray<string>;
+begin
+  Result := FNames.ToArray;
 end;
 
 function TNameTable.Name(ANumber: Integer): string;
@@ -405,6 +414,16 @@ end;
 function TLogStore.TagName(ANumber: Integer): string;
 begin
   Result := FTags.Name(ANumber);
+end;
+
+function TLogStore.TagNames: TArray<string>;
+begin
+  Result := FTags.Names;
+end;
+
+function TLogStore.SourceNames: TArray<string>;
+begin
+  Result := FSources.Names;
 end;
 
 function TLogStore.DetailTypeName(ANumber: Integer): string;

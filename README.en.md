@@ -18,7 +18,20 @@ It was made to move the drawing and searching of logs out of the program. The pr
 - Keeps what it received in a file a day for each program, to be opened again later.
 - Takes millions of entries without much memory: the texts stay on the disk and are read when needed.
 - Korean and English, light and dark themes.
-- Programs in other languages (C#, Java, Rust, Delphi) can send their logs too.
+- Programs in other languages (C#, Java, Rust, Delphi, Python, Node.js, Go, C++) can send their logs too.
+
+## Installing
+
+Download it from the [releases page](https://github.com/civilian7/lumiSamples-lumiLog/releases/latest). It is for 64-bit Windows 10 or later.
+
+| File | Use |
+|---|---|
+| `lumiLog-setup-version.exe` | The installer. It installs the viewer and adds it to the Start menu |
+| `lumiLog-version.zip` | Unpack it and run `lumiLog.exe`. Nothing is installed |
+
+> **The programs are not code-signed yet.** On the first run Windows may show the "Windows protected your PC" warning: choose **More info**, then **Run anyway**. If the browser holds the download back, choose **Keep**. They will be signed once the certificate is ready.
+
+When a new version is out, the version shown in the title bar blinks. Click it to update, or check with **Help > Check for Updates**.
 
 ## Sending logs
 
@@ -116,7 +129,7 @@ A chosen line is shown below with its time, level, tag, message and detail.
 
 ### Columns and bookmarks
 
-- **View > Columns** shows or hides the date, time, level and tag columns.
+- **View > Columns** shows or hides the date, time, level, source and tag columns. The source column has the name of the program or the file an entry came from.
 - Ctrl+Shift+digit on a line sets or clears a bookmark, Ctrl+digit goes to it, F2 to the next one.
 
 ### Saving and keeping
@@ -136,14 +149,13 @@ A chosen line is shown below with its time, level, tag, message and detail.
 | Receive from other computers too, addresses to receive from | off, empty |
 | Keep received logs in files, days kept | on, 30 days (0 keeps them for ever) |
 | Entries kept | 2 million, 2048 MB |
-| Entries in the list | 200,000 |
 | Check for new versions automatically | on |
 
 The language and the theme are also changed with the buttons in the title bar. The settings are kept in `%APPDATA%\lumiLog\settings.json`. `--pipe=` and `--udp=` on the command line come before the options for that run.
 
 ## How many entries are handled
 
-The messages and details received are written to temporary files on the disk (`%LOCALAPPDATA%\lumiLog\Cache\spool`). Memory holds 32 bytes for each entry (time, level, tag, place in the file). The list holds only the newest of the entries the filters let through, and the whole text of a chosen line is read from the file. The level, the program and the search look through everything that is kept.
+The messages and details received are written to temporary files on the disk (`%LOCALAPPDATA%\lumiLog\Cache\spool`). Memory holds 32 bytes for each entry (time, level, tag, place in the file). The list reads only the lines in sight from the files, so it shows all that the filters let through, with no limit on their number, and reads the whole entry when a line is chosen. Levels, sources, tags and searches look through everything kept.
 
 Over the limits, the oldest entries are dropped. The temporary files are deleted when the viewer ends.
 
