@@ -8,6 +8,8 @@
 //
 // Text is UTF-8. The thread that logs only puts the entry in a queue; a background thread sends them in batches.
 // Where to: the environment variable LUMI_LOG_RELAY = pipe://name (default pipe://LumiLogRelay) or udp://host:port.
+// Sensitive values (passwords, tokens, e-mail addresses, ...) are replaced by stars before they leave the program
+// when LUMI_LOG_MASK=1 is set or lumilog::mask() is called: ../README.md
 // The protocol: ../PROTOCOL.md
 #ifndef LUMILOG_H
 #define LUMILOG_H
@@ -20,8 +22,10 @@
 #include <ctime>
 #include <deque>
 #include <mutex>
+#include <regex>
 #include <string>
 #include <thread>
+#include <vector>
 
 #ifdef _WIN32
 #ifndef WIN32_LEAN_AND_MEAN
@@ -67,7 +71,7 @@ struct State {
     long long seq = 0, dropped = 0;
     std::string app, exe, pipeName = "LumiLogRelay", udpHost;
     int udpPort = 51515;
-    bool running = false, stopping = false;
+    bool running = false, stopping = false, masking = false;
     std::thread sender;
 #ifdef _WIN32
     HANDLE pipe = INVALID_HANDLE_VALUE;
@@ -127,12 +131,62 @@ inline std::string now() {
     return text;
 }
 
-inline std::string item(const Entry& entry) {
+struct Mask {
+    std::regex pattern;
+    const char* stars;
+};
+
+// what masked replaces, in this order; the same in every client (../mask-cases.tsv)
+inline const Mask* masks(size_t& count) {
+    static const std::string keys = "password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credential";
+    static const std::string name = "((?:" + keys + R"re()[A-Za-z_]*["']?\s*[:=]\s*)re";
+    static const std::regex::flag_type plain = std::regex::ECMAScript | std::regex::optimize, any = plain | std::regex::icase;
+    static const Mask all[] = {
+        {std::regex(R"re(eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,})re", plain), "****"},
+        {std::regex(R"re((^|[^A-Za-z0-9])(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{8,})re", any), "$1$2$3****"},
+        {std::regex(name + R"re()"[^"]*")re", any), "$1\"****\""},
+        {std::regex(name + R"re()'[^']*')re", any), "$1'****'"},
+        {std::regex(name + R"re(["']?)[^\s"',;&}]+)re", any), "$1****"},
+        {std::regex(R"re(([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+))re", plain), "$1***$2"},
+        {std::regex(R"re((^|[^0-9])([0-9]{6}-[1-8])[0-9]{6}(?![0-9]))re", plain), "$1$2******"},
+        {std::regex(R"re((^|[^0-9])[0-9]{4}([- ])[0-9]{4}[- ][0-9]{4}([- ][0-9]{4})(?![0-9]))re", plain), "$1****$2****$2****$3"},
+        {std::regex(R"re((^|[^0-9])(01[016789][- ]?)[0-9]{3,4}([- ]?[0-9]{4})(?![0-9]))re", plain), "$1$2****$3"},
+    };
+    count = sizeof all / sizeof all[0];
+    return all;
+}
+
+inline std::string masked(const std::string& text) {
+    try {
+        size_t count;
+        const Mask* all = masks(count);
+        std::string result = text;
+        for (size_t i = 0; i < count; i++) result = std::regex_replace(result, all[i].pattern, all[i].stars);
+        return result;
+    } catch (const std::regex_error&) {
+        return "****"; // too much for the regex library: nothing of it leaves the program
+    }
+}
+
+inline std::string item(const Entry& entry, bool masking) {
     std::string result = "{\"seq\":" + std::to_string(entry.seq) + ",\"time\":\"" + entry.time + "\",\"level\":" + std::to_string(entry.level) +
-        ",\"tag\":" + quote(entry.tag) + ",\"text\":" + quote(entry.text);
+        ",\"tag\":" + quote(entry.tag) + ",\"text\":" + quote(masking ? masked(entry.text) : entry.text);
     if (entry.hasDetail)
-        result += ",\"detail\":" + quote(entry.detail) + ",\"detailType\":" + quote(entry.detailType.empty() ? "text" : entry.detailType);
+        result += ",\"detail\":" + quote(masking && entry.detailType != "binary" ? masked(entry.detail) : entry.detail) +
+            ",\"detailType\":" + quote(entry.detailType.empty() ? "text" : entry.detailType);
     return result + "}";
+}
+
+inline std::string environment(const char* name) {
+#ifdef _MSC_VER
+#pragma warning(push)
+#pragma warning(disable : 4996)
+#endif
+    const char* variable = std::getenv(name);
+#ifdef _MSC_VER
+#pragma warning(pop)
+#endif
+    return variable ? variable : "";
 }
 
 inline void disconnect() {
@@ -238,21 +292,27 @@ inline void run() {
             }
         }
 
-        // a batch: taken from the queue only when it has been sent
+        // a batch: taken from the queue only when it has been sent. The entries are only copied under the lock
+        // and written (and masked) outside it: a thread that logs never waits for that work
         const size_t limit = s.udpHost.empty() ? PipeBatchBytes : UdpBatchBytes;
         std::string items;
         size_t count = 0;
         long long lost;
+        bool masking;
+        std::vector<Entry> batch;
         {
             std::lock_guard<std::mutex> lock(s.gate);
             lost = s.dropped;
-            for (const Entry& entry : s.waiting) {
-                const std::string one = item(entry);
-                if (count > 0 && (count >= BatchItems || items.size() + one.size() + 1 > limit)) break;
-                if (count > 0) items += ',';
-                items += one;
-                count++;
-            }
+            masking = s.masking;
+            const size_t taken = s.waiting.size() < BatchItems ? s.waiting.size() : BatchItems;
+            batch.assign(s.waiting.begin(), s.waiting.begin() + static_cast<std::ptrdiff_t>(taken));
+        }
+        for (const Entry& entry : batch) {
+            const std::string one = item(entry, masking);
+            if (count > 0 && (count >= BatchItems || items.size() + one.size() + 1 > limit)) break;
+            if (count > 0) items += ',';
+            items += one;
+            count++;
         }
         if (send("{\"type\":\"batch\",\"app\":" + quote(s.app) + ",\"pid\":" + pid + ",\"dropped\":" + std::to_string(lost) + ",\"items\":[" + items + "]}")) {
             std::lock_guard<std::mutex> lock(s.gate);
@@ -317,15 +377,7 @@ inline void start(const std::string& app) {
     const int size = WideCharToMultiByte(CP_UTF8, 0, path, static_cast<int>(length), narrow, sizeof narrow, nullptr, nullptr);
     s.exe.assign(narrow, size > 0 ? size : 0);
 #endif
-#ifdef _MSC_VER
-#pragma warning(push)
-#pragma warning(disable : 4996)
-#endif
-    const char* variable = std::getenv("LUMI_LOG_RELAY");
-#ifdef _MSC_VER
-#pragma warning(pop)
-#endif
-    const std::string target = variable ? variable : "";
+    const std::string target = detail::environment("LUMI_LOG_RELAY");
     if (target.compare(0, 6, "udp://") == 0) {
         const std::string address = target.substr(6);
         const size_t colon = address.rfind(':');
@@ -334,6 +386,10 @@ inline void start(const std::string& app) {
         if (s.udpPort <= 0) s.udpPort = 51515;
     } else if (target.compare(0, 7, "pipe://") == 0 && target.size() > 7)
         s.pipeName = target.substr(7);
+    std::string masking = detail::environment("LUMI_LOG_MASK");
+    for (char& letter : masking)
+        if (letter >= 'A' && letter <= 'Z') letter += 'a' - 'A';
+    if (masking == "1" || masking == "true" || masking == "on" || masking == "yes") s.masking = true;
     s.running = true;
     s.stopping = false;
     s.sender = std::thread(detail::run);
@@ -353,6 +409,16 @@ inline void stop() {
     }
     if (sender.joinable()) sender.join();
 }
+
+/// Sensitive values in the texts and the details are replaced by stars before they are sent.
+inline void mask(bool on = true) {
+    detail::State& s = detail::state();
+    std::lock_guard<std::mutex> lock(s.gate);
+    s.masking = on;
+}
+
+/// text with its sensitive values replaced by stars (what mask() does to every entry).
+inline std::string mask_text(const std::string& text) { return detail::masked(text); }
 
 /// detailType: json, xml, html, sql, yaml, text.
 inline void log(int level, const std::string& tag, const std::string& text) { detail::put(level, tag, text, "", "", false); }

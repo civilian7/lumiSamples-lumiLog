@@ -7,6 +7,7 @@ form MainWindow: TMainWindow {
   StartPosition = spScreenCenter
   RememberState = true
   OnCreate = FormCreate
+  OnShow = FormShow
   OnDestroy = FormDestroy
   OnDropFiles = FormDropFiles
 
@@ -249,13 +250,65 @@ form MainWindow: TMainWindow {
       GroupIndex = 2
       OnClick = AutoScrollExecute
     }
-    SourceLabel: TLabel {
-      Bounds = (80, 12, 50, 15)
-      Caption = "출처"
+    OpenButton: TSpeedButton {
+      Bounds = (76, 6, 28, 28)
+      IconName = "file-open"
+      ShowHint = true
+      TabStop = false
+      OnClick = OpenExecute
     }
-    SourceCombo: TComboBox {
-      Bounds = (138, 8, 240, 24)
-      OnChange = SourceComboChange
+    SaveButton: TSpeedButton {
+      Bounds = (106, 6, 28, 28)
+      IconName = "file-save"
+      ShowHint = true
+      TabStop = false
+      OnClick = SaveExecute
+    }
+    ClearButton: TSpeedButton {
+      Bounds = (136, 6, 28, 28)
+      IconName = "trash"
+      ShowHint = true
+      TabStop = false
+      OnClick = ClearExecute
+    }
+    NewestButton: TSpeedButton {
+      Bounds = (174, 6, 28, 28)
+      IconName = "arrow-up"
+      ShowHint = true
+      TabStop = false
+      AllowAllUp = true
+      GroupIndex = 3
+      OnClick = NewestFirstExecute
+    }
+    DetailButton: TSpeedButton {
+      Bounds = (204, 6, 28, 28)
+      IconName = "layout"
+      ShowHint = true
+      TabStop = false
+      AllowAllUp = true
+      GroupIndex = 4
+      OnClick = DetailExecute
+    }
+    PresetsButton: TSpeedButton {
+      Bounds = (242, 6, 28, 28)
+      IconName = "filter"
+      ShowHint = true
+      TabStop = false
+      OnClick = PresetsExecute
+    }
+    ClearFiltersButton: TSpeedButton {
+      Bounds = (272, 6, 28, 28)
+      IconName = "eraser"
+      ShowHint = true
+      TabStop = false
+      OnClick = ClearFiltersExecute
+    }
+    OptionsButton: TSpeedButton {
+      Bounds = (310, 6, 28, 28)
+      IconName = "settings"
+      ShowHint = true
+      TabStop = false
+      OnClick = OptionsExecute
     }
     LevelLabel: TLabel {
       Bounds = (326, 12, 30, 15)
@@ -428,7 +481,7 @@ form MainWindow: TMainWindow {
     }
     ActCloseSource: TAction {
       ShortCut = 16471  // Ctrl+W
-      Caption = "고른 출처 닫기(&C)"
+      Caption = "고른 줄의 출처 닫기(&C)"
       OnExecute = CloseSourceExecute
     }
     ActBookmarkNext: TAction {
@@ -571,7 +624,7 @@ form MainWindow: TMainWindow {
       OnExecute = AboutExecute
     }
     ActPresets: TAction {
-      ShortCut = 24659  // Ctrl+Shift+S
+      ShortCut = 24646  // Ctrl+Shift+F
       Caption = "저장한 필터(&S)..."
       OnExecute = PresetsExecute
     }

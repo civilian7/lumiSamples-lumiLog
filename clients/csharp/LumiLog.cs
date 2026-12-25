@@ -7,6 +7,8 @@
 //
 // The thread that logs only puts the entry in a queue; a background thread sends them in batches.
 // Where to: the environment variable LUMI_LOG_RELAY = pipe://name (default pipe://LumiLogRelay) or udp://host:port.
+// Sensitive values (passwords, tokens, e-mail addresses, ...) are replaced by stars before they leave the program
+// when LUMI_LOG_MASK=1 is set or LumiLog.Mask() is called: ../README.md
 // The protocol: ../PROTOCOL.md
 using System;
 using System.Collections.Generic;
@@ -14,6 +16,7 @@ using System.Diagnostics;
 using System.IO;
 using System.Net.Sockets;
 using System.Text;
+using System.Text.RegularExpressions;
 using System.Threading;
 
 public static class LumiLog
@@ -34,6 +37,29 @@ public static class LumiLog
     static volatile bool stopping;
     static FileStream pipe;
     static UdpClient udp;
+    static volatile bool masking;
+
+    // what MaskText replaces, in this order; the same in every client (../mask-cases.tsv)
+    const string Keys = "password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credential";
+    const string Key = "((?:" + Keys + ")[A-Za-z_]*[\"']?\\s*[:=]\\s*";
+    const RegexOptions Plain = RegexOptions.CultureInvariant | RegexOptions.Compiled;
+    const RegexOptions AnyCase = Plain | RegexOptions.IgnoreCase;
+    static readonly Regex[] Masks =
+    {
+        new Regex("eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}", Plain),
+        new Regex("(^|[^A-Za-z0-9])(bearer|basic)(\\s+)[A-Za-z0-9._~+/=-]{8,}", AnyCase),
+        new Regex(Key + ")\"[^\"]*\"", AnyCase),
+        new Regex(Key + ")'[^']*'", AnyCase),
+        new Regex(Key + "[\"']?)[^\\s\"',;&}]+", AnyCase),
+        new Regex("([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+)", Plain),
+        new Regex("(^|[^0-9])([0-9]{6}-[1-8])[0-9]{6}(?![0-9])", Plain),
+        new Regex("(^|[^0-9])[0-9]{4}([- ])[0-9]{4}[- ][0-9]{4}([- ][0-9]{4})(?![0-9])", Plain),
+        new Regex("(^|[^0-9])(01[016789][- ]?)[0-9]{3,4}([- ]?[0-9]{4})(?![0-9])", Plain),
+    };
+    static readonly string[] Stars =
+    {
+        "****", "$1$2$3****", "$1\"****\"", "$1'****'", "$1****", "$1***$2", "$1$2******", "$1****$2****$2****$3", "$1$2****$3",
+    };
 
     public static void Start(string appName)
     {
@@ -54,10 +80,24 @@ public static class LumiLog
             else if (target.StartsWith("pipe://", StringComparison.OrdinalIgnoreCase) && target.Length > 7)
                 pipeName = target.Substring(7);
 
+            var masked = Environment.GetEnvironmentVariable("LUMI_LOG_MASK") ?? "";
+            foreach (var yes in new[] { "1", "true", "on", "yes" })
+                if (masked.Equals(yes, StringComparison.OrdinalIgnoreCase)) Mask(true);
+
             stopping = false;
             sender = new Thread(Run) { IsBackground = true, Name = "LumiLog" };
             sender.Start();
         }
+    }
+
+    /// <summary>Sensitive values in the texts and the details are replaced by stars before they are sent.</summary>
+    public static void Mask(bool on = true) { masking = on; }
+
+    /// <summary>text with its sensitive values replaced by stars (what Mask(true) does to every entry).</summary>
+    public static string MaskText(string text)
+    {
+        for (var i = 0; i < Masks.Length; i++) text = Masks[i].Replace(text, Stars[i]);
+        return text;
     }
 
     /// <summary>Sends what is left (for at most a second or so) and ends the background thread.</summary>
@@ -112,24 +152,33 @@ public static class LumiLog
                 if (!hello) continue;
             }
 
-            // a batch: taken from the queue only when it has been sent
+            // a batch: taken from the queue only when it has been sent. The entries are only copied under the lock
+            // and written (and masked) outside it: a thread that logs never waits for that work
             var limit = udpHost != null ? UdpBatchBytes : PipeBatchBytes;
             var text = new StringBuilder();
             int count = 0, bytes = 0;
             long lost;
+            Entry[] batch;
             lock (Gate)
             {
                 lost = dropped;
+                batch = new Entry[Math.Min(Waiting.Count, BatchItems)];
+                var taken = 0;
                 foreach (var entry in Waiting)
                 {
-                    var item = Item(entry);
-                    var size = Encoding.UTF8.GetByteCount(item) + 1;
-                    if (count > 0 && (count >= BatchItems || bytes + size > limit)) break;
-                    if (count > 0) text.Append(',');
-                    text.Append(item);
-                    bytes += size;
-                    count++;
+                    if (taken == batch.Length) break;
+                    batch[taken++] = entry;
                 }
+            }
+            foreach (var entry in batch)
+            {
+                var item = Item(entry);
+                var size = Encoding.UTF8.GetByteCount(item) + 1;
+                if (count > 0 && (count >= BatchItems || bytes + size > limit)) break;
+                if (count > 0) text.Append(',');
+                text.Append(item);
+                bytes += size;
+                count++;
             }
 
             var message = "{\"type\":\"batch\",\"app\":" + Quote(app) + ",\"pid\":" + pid + ",\"dropped\":" + lost + ",\"items\":[" + text + "]}";
@@ -183,15 +232,21 @@ public static class LumiLog
 
     static string Item(Entry entry)
     {
+        string line = entry.Text, detail = entry.Detail;
+        if (masking)
+        {
+            line = MaskText(line);
+            if (detail != null && entry.DetailType != "binary") detail = MaskText(detail);
+        }
         var text = new StringBuilder();
         text.Append("{\"seq\":").Append(entry.Seq)
             .Append(",\"time\":\"").Append(entry.Time.ToString("yyyy-MM-dd'T'HH:mm:ss.fffzzz")).Append('"')
             .Append(",\"level\":").Append(entry.Level)
             .Append(",\"tag\":").Append(Quote(entry.Tag))
-            .Append(",\"text\":").Append(Quote(entry.Text));
-        if (!string.IsNullOrEmpty(entry.Detail))
+            .Append(",\"text\":").Append(Quote(line));
+        if (!string.IsNullOrEmpty(detail))
         {
-            text.Append(",\"detail\":").Append(Quote(entry.Detail));
+            text.Append(",\"detail\":").Append(Quote(detail));
             if (!string.IsNullOrEmpty(entry.DetailType)) text.Append(",\"detailType\":").Append(Quote(entry.DetailType));
         }
         return text.Append('}').ToString();

@@ -65,8 +65,14 @@ type
     FilterBar: TPanel;
     ListenButton: TSpeedButton;
     PinButton: TSpeedButton;
-    SourceLabel: TLabel;
-    SourceCombo: TComboBox;
+    OpenButton: TSpeedButton;
+    SaveButton: TSpeedButton;
+    ClearButton: TSpeedButton;
+    NewestButton: TSpeedButton;
+    DetailButton: TSpeedButton;
+    PresetsButton: TSpeedButton;
+    ClearFiltersButton: TSpeedButton;
+    OptionsButton: TSpeedButton;
     LevelLabel: TLabel;
     LevelEdit: TDropdownEdit;
     TagLabel: TLabel;
@@ -125,13 +131,13 @@ type
     ActHelp: TAction;
     ActUpdate: TAction;
     procedure FormCreate(Sender: TObject);
+    procedure FormShow(Sender: TObject);
     procedure PlaceTitleTools(Sender: TObject);
     procedure LanguageClick(Sender: TObject);
     procedure ThemeClick(Sender: TObject);
     procedure FormDestroy(Sender: TObject);
     procedure FormDropFiles(Sender: TObject; const AFiles: TArray<string>; X, Y: Single);
     procedure ReceiveTimerTimer(Sender: TObject);
-    procedure SourceComboChange(Sender: TObject);
     procedure TagEditChange(Sender: TObject);
     procedure TextEditChange(Sender: TObject);
     procedure TextEditKeyDown(Sender: TObject; var Key: Word; Shift: TShiftState);
@@ -181,7 +187,7 @@ type
     { the entries the choices let through (LogView): the list is virtual and asks for each line it draws
       (ViewerGetEntry) }
     FView: TLogView;
-    { the programs and files seen, in the order of SourceCombo after its first item (all of them) }
+    { the programs and files seen }
     FSources: TStringList;
     FPipeName: string;
     FUdpPort: Word;
@@ -239,6 +245,7 @@ type
     procedure FilterBarContextPopup(Sender: TObject; MousePos: TPoint; var Handled: Boolean);
     function LevelsChoice(const ALevels: TLogLevels): TMenuClickEvent;
     function SourceChoice(const ASource: string; AHide: Boolean): TMenuClickEvent;
+    procedure ShowOnlySource(const ASource: string);
     function TagChoice(const ATag: string; AHide: Boolean): TMenuClickEvent;
     function HeaderFilterChoice(AColumn: TLogColumn): TMenuClickEvent;
     procedure ApplyHighlights;
@@ -267,6 +274,7 @@ type
     procedure ViewerColumnResized(ASender: TObject; AColumn: TLogColumn);
     {$ENDIF}
     procedure ShowButtons;
+    function CommandHint(AAction: TAction): string;
     procedure ArrangeFilterBar;
     procedure ViewerFilterChanged(Sender: TObject);
     procedure KeepSettings;
@@ -319,7 +327,7 @@ uses
 {$R *.form}
 
 const
-  AppVersion = '1.3.0';
+  AppVersion = '1.3.1';
   SpoolFolder = 'spool';
   DateFormat = 'yyyy-mm-dd';
   TimeFormat = 'hh:nn:ss.zzz';
@@ -407,6 +415,12 @@ const
 
 { ---- the window ---- }
 
+{ no box has the focus at the start: the keys are the commands' until one is chosen (Ctrl+F: the search) }
+procedure TMainWindow.FormShow(Sender: TObject);
+begin
+  ActiveControl := nil;
+end;
+
 procedure TMainWindow.FormCreate(Sender: TObject);
 begin
   FReceiver := TLogReceiver.Create;
@@ -472,8 +486,8 @@ begin
   FilterBar.OnContextPopup := FilterBarContextPopup;
   { the detail's body is only read: no caret in it }
   DetailCode.Caret.Visible := False;
-  SourceCombo.Items.Add(Tr(SAllSources));
-  SourceCombo.ItemIndex := 0;
+  { Ctrl+Shift+S was the key in 1.3.0 }
+  ActPresets.SecondaryShortCuts.Add('Ctrl+Shift+S');
 
   FLevelChecks := TCheckGroup.Create(Self);
   for var Level := Low(TLogLevel) to High(TLogLevel) do
@@ -537,6 +551,7 @@ begin
   DetailPanel.Visible := Kept.ShowDetail;
   DetailSplitter.Visible := Kept.ShowDetail;
   ActDetail.Checked := Kept.ShowDetail;
+  ShowButtons;
   ActPipe.Checked := Kept.UsePipe;
   ActUdp.Checked := Kept.UseUdp;
   FUdpAny := Kept.UdpAny;
@@ -692,7 +707,6 @@ begin
     Exit;
 
   FSources.Add(ASource);
-  SourceCombo.Items.Add(ASource);
 end;
 
 { an entry of the store, whole: the message and the detail read from the disk }
@@ -839,9 +853,7 @@ end;
 
 procedure TMainWindow.FillViewer;
 begin
-  { the choices as the window has them now: the program, and what is unchecked in the list's headers }
-  var Selected := SourceCombo.ItemIndex;
-  FView.Source := if Selected <= 0 then '' else FSources[Selected - 1];
+  { the choices as the window has them now: what is unchecked in the list's headers }
   FView.Hide(Viewer.Filter.ExcludedTags, Viewer.Filter.ExcludedSources);
   { what can be judged in a moment now, the rest at the timer's ticks (a search reads every message from the disk) }
   { the newest first when they are at the top: what is in sight comes first either way }
@@ -872,12 +884,6 @@ begin
 end;
 
 { ---- what is shown ---- }
-
-procedure TMainWindow.SourceComboChange(Sender: TObject);
-begin
-  if not FPaused then
-    FillViewer;
-end;
 
 procedure TMainWindow.LevelCheck(ASender: TObject; AIndex: Integer);
 begin
@@ -922,6 +928,28 @@ begin
   ListenButton.Down := FPaused;
   PinButton.Down := not Viewer.AutoScroll;
   PinButton.Hint := Tr(SPin);
+  OpenButton.Hint := CommandHint(ActOpen);
+  SaveButton.Hint := CommandHint(ActSave);
+  ClearButton.Hint := CommandHint(ActClear);
+  NewestButton.Hint := CommandHint(ActNewestFirst);
+  NewestButton.Down := ActNewestFirst.Checked;
+  DetailButton.Hint := CommandHint(ActDetail);
+  DetailButton.Down := ActDetail.Checked;
+  PresetsButton.Hint := CommandHint(ActPresets);
+  ClearFiltersButton.Hint := CommandHint(ActClearFilters);
+  OptionsButton.Hint := CommandHint(ActOptions);
+end;
+
+{ a command's name as its button's hint: the menu's text without the letter to press and the dots, and its key }
+function TMainWindow.CommandHint(AAction: TAction): string;
+begin
+  Result := AAction.Caption;
+  var Opening := Result.IndexOf('(&');
+  if (Opening >= 0) and (Opening + 3 < Result.Length) and (Result.Chars[Opening + 3] = ')') then
+    Result := Result.Remove(Opening, 4);
+  Result := Result.Replace('&', '').Replace('...', '').Trim;
+  if AAction.ShortCut <> 0 then
+    Result := Result + ' (' + ShortCutToText(AAction.ShortCut) + ')';
 end;
 
 { ---- the columns ---- }
@@ -1008,8 +1036,7 @@ begin
   TagLabel.Visible := False;
   TagEdit.Visible := False;
 
-  var Left := SourceCombo.Left + SourceCombo.Width + Gap;
-  TextLabel.Left := Left;
+  TextLabel.Left := OptionsButton.Left + OptionsButton.Width + Gap;
   TextEdit.Left := TextLabel.Left + TextLabel.Width + LabelGap;
   { to the bar's right edge, and with it when the window is made wider or narrower }
   TextEdit.Width := Max(FilterBar.Width - TextEdit.Left - RightEdge, 120);
@@ -1536,6 +1563,22 @@ begin
     end;
 end;
 
+{ the other programs unchecked in the header of the list; ASource '': all of them shown again }
+procedure TMainWindow.ShowOnlySource(const ASource: string);
+begin
+  var Names := TStringList.Create;
+  try
+    if ASource <> '' then
+      for var Name in FSources do
+        if Name <> ASource then
+          Names.Add(Name);
+    Viewer.Filter.ExcludedSources := Names;
+  finally
+    Names.Free;
+  end;
+  Viewer.Invalidate;
+end;
+
 function TMainWindow.SourceChoice(const ASource: string; AHide: Boolean): TMenuClickEvent;
 begin
   var Source := ASource;
@@ -1556,7 +1599,7 @@ begin
         Viewer.Invalidate;
       end
       else
-        SourceCombo.ItemIndex := Max(FSources.IndexOf(Source) + 1, 0);
+        ShowOnlySource(Source);
       FilterTimerTimer(nil);
     end;
 end;
@@ -1639,9 +1682,9 @@ begin
 
     if Entry.Source <> '' then
     begin
-      if SourceCombo.ItemIndex <= 0 then
-        AMenu.AddItem(Format(Tr(SMenuOnlySource), [Entry.Source]), SourceChoice(Entry.Source, False))
-      else
+      if FSources.Count > Viewer.Filter.ExcludedSources.Count + 1 then
+        AMenu.AddItem(Format(Tr(SMenuOnlySource), [Entry.Source]), SourceChoice(Entry.Source, False));
+      if Viewer.Filter.ExcludedSources.Count > 0 then
         AMenu.AddItem(Tr(SMenuAllSources), SourceChoice('', False));
       AMenu.AddItem(Format(Tr(SMenuHideSource), [Entry.Source]), SourceChoice(Entry.Source, True));
     end;
@@ -1773,8 +1816,14 @@ begin
   for var I := 0 to High(Presets) do
     FTitleMenu.AddItem(Format(Tr(SPresetRemove), [Presets[I].Name]), PresetChoice(I, True));
 
+  { at the pointer when it is in the window (the menu's item, a right click), or else under the filter bar's start:
+    the key can be pressed with the pointer anywhere }
   var Place: TPoint;
   GetCursorPos(Place);
+  var Window: TRect;
+  GetWindowRect(Handle, Window);
+  if not PtInRect(Window, Place) then
+    Place := FilterBar.ClientToScreen(Point(8, FilterBar.Height));
   FTitleMenu.Popup(Place.X, Place.Y);
 end;
 
@@ -1788,7 +1837,7 @@ begin
   var Preset: TFilterPreset;
   Preset.Name := Trim(Name);
   Preset.Levels := FView.Levels;
-  Preset.Source := if SourceCombo.ItemIndex <= 0 then '' else FSources[SourceCombo.ItemIndex - 1];
+  Preset.Source := '';
   Preset.Search := Trim(TextEdit.Text);
   Preset.Steps := Copy(FSearchStepTexts);
   Preset.HiddenTags := Viewer.Filter.ExcludedTags.ToStringArray;
@@ -1826,8 +1875,9 @@ begin
     Steps := Steps + [TLogQuery.Parse(Step)];
   FView.Steps := Steps;
   FSearchStepTexts := Copy(APreset.Steps);
-  { a program that is not here now: all of them }
-  SourceCombo.ItemIndex := Max(FSources.IndexOf(APreset.Source) + 1, 0);
+  { kept by 1.3.0 or before, with the one program its box chose: the others are unchecked }
+  if FSources.IndexOf(APreset.Source) >= 0 then
+    ShowOnlySource(APreset.Source);
   TextEdit.Text := APreset.Search;
   { the headers show the levels; the list is filled once, below }
   Viewer.Filter.Levels := APreset.Levels;
@@ -1858,22 +1908,25 @@ begin
     OpenFile(FileName);
 end;
 
-{ the program chosen leaves the list of programs, and a file is followed no more. What it sent before is shown no
-  more; when it sends again it is back, with the new entries only }
+{ the program of the line chosen leaves the list of programs, and a file is followed no more. What it sent before
+  is shown no more; when it sends again it is back, with the new entries only }
 procedure TMainWindow.CloseSourceExecute(Sender: TObject);
 begin
-  var Selected := SourceCombo.ItemIndex;
-  if Selected <= 0 then
+  if (Viewer.SelectedStart < 0) or (Viewer.SelectedStart >= Viewer.FilteredCount) then
+    Exit;
+  var Stored := StoredAt(Viewer.SelectedStart);
+  if not FStore.Has(Stored) then
+    Exit;
+  var Source := StoredEntry(Stored).Source;
+  var Selected := FSources.IndexOf(Source);
+  if Selected < 0 then
     Exit;
 
-  var Source := FSources[Selected - 1];
   for var I := FTails.Count - 1 downto 0 do
     if FTails[I].Source = Source then
       FTails.Delete(I);
   FView.CloseSource(Source);
-  FSources.Delete(Selected - 1);
-  SourceCombo.Items.Delete(Selected);
-  SourceCombo.ItemIndex := 0;
+  FSources.Delete(Selected);
   if not FPaused then
     FillViewer;
   ShowStatus;
@@ -1991,6 +2044,7 @@ procedure TMainWindow.NewestFirstExecute(Sender: TObject);
 begin
   Viewer.NewestFirst := not Viewer.NewestFirst;
   ActNewestFirst.Checked := Viewer.NewestFirst;
+  ShowButtons;
 end;
 
 procedure TMainWindow.DetailExecute(Sender: TObject);
@@ -2000,6 +2054,7 @@ begin
   DetailSplitter.Visible := Shown;
   ActDetail.Checked := Shown;
   ShowDetail;
+  ShowButtons;
 end;
 
 procedure TMainWindow.PipeExecute(Sender: TObject);
@@ -2206,9 +2261,6 @@ procedure TMainWindow.ShowLanguage;
 begin
   UseLanguage(Settings.Language);
   FTexts.Translate;
-  var Chosen := SourceCombo.ItemIndex;
-  SourceCombo.Items[0] := Tr(SAllSources);
-  SourceCombo.ItemIndex := Chosen;
   ShowButtons;
   ShowUpdate(nil);
   ShowSearchSteps;

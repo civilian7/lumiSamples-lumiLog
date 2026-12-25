@@ -366,6 +366,43 @@ LUMI_LOG_RELAY=udp://192.168.0.10:51515
 
 To receive from another PC, turn on **Receive from other computers too** in the viewer's **Tools > Options**. With addresses in **Addresses to receive from**, only those are accepted.
 
+## Masking sensitive values
+
+Values such as passwords and tokens can be replaced by stars before they are sent, so that they do not leave with the logs. The masking is done inside the sending program: a masked value does not go over the pipe or the network, and it is not in the files the viewer keeps.
+
+It is off by default. An environment variable turns it on, or the code does.
+
+```
+LUMI_LOG_MASK=1
+```
+
+| Language | Turning it on | Masking one text |
+|---|---|---|
+| C# | `LumiLog.Mask();` | `LumiLog.MaskText(text)` |
+| Java | `LumiLog.mask(true);` | `LumiLog.maskText(text)` |
+| Rust | `lumilog::mask(true);` | `lumilog::mask_text(text)` |
+| Delphi | `LumiLogMask;` | `LumiLogMaskText(Text)` |
+| Python | `lumilog.mask()` | `lumilog.mask_text(text)` |
+| Node.js | `lumilog.mask();` | `lumilog.maskText(text)` |
+| Go | `lumilog.Mask(true)` | `lumilog.MaskText(text)` |
+| C++ | `lumilog::mask();` | `lumilog::mask_text(text)` |
+
+It applies to the message and to the detail. A binary detail is left alone.
+
+| What is masked | Example | As sent |
+|---|---|---|
+| A JWT | `eyJhbGciOi….eyJzdWIi….abcDEF` | `****` |
+| The value after `Bearer` or `Basic` | `Basic dXNlcjpwYXNzd29yZA==` | `Basic ****` |
+| A value named as a password, token or key | `password=hunter2`, `"api_key": "AKIA…"` | `password=****`, `"api_key": "****"` |
+| An e-mail address | `hong.gildong@example.co.kr` | `h***@example.co.kr` |
+| A Korean resident registration number | `900101-1234567` | `900101-1******` |
+| A card number | `1234-5678-9012-3456` | `****-****-****-3456` |
+| A Korean mobile phone number | `010-1234-5678` | `010-****-5678` |
+
+A value is masked by its name when the name contains `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`, `access_key`, `private_key`, `authorization` or `credential` and a `:` or `=` follows it, in any letter case.
+
+The rules look for shapes, so they miss things: a secret of a shape not in the table goes out as it is, and a value that is no secret, such as `tokens=120`, is masked too. What must stay hidden should not be logged in the first place. Every client uses the same rules; the test cases are in [mask-cases.tsv](mask-cases.tsv).
+
 ## Sending a detail
 
 An entry can carry a detail apart from its message. The viewer shows it in the pane below the list, coloured or formatted by its type.

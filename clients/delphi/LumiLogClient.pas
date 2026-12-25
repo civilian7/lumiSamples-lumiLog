@@ -9,6 +9,8 @@ unit LumiLogClient;
 
   The thread that logs only puts the entry in a queue; a background thread sends them in batches.
   Where to: the environment variable LUMI_LOG_RELAY = pipe://name (default pipe://LumiLogRelay) or udp://host:port.
+  Sensitive values (passwords, tokens, e-mail addresses, ...) are replaced by stars before they leave the program
+  when LUMI_LOG_MASK=1 is set or LumiLogMask is called: ..\README.md
   The protocol: ..\PROTOCOL.md *)
 
 interface
@@ -29,12 +31,16 @@ procedure LumiLogWarn(const ATag, AText: string);
 procedure LumiLogError(const ATag, AText: string);
 { bytes as the detail: the viewer shows them in its hex view }
 procedure LumiLogBytes(ALevel: TLumiLogLevel; const ATag, AText: string; const ABytes: TBytes);
+{ sensitive values in the texts and the details are replaced by stars before they are sent }
+procedure LumiLogMask(AOn: Boolean = True);
+{ AText with its sensitive values replaced by stars (what LumiLogMask does to every entry) }
+function LumiLogMaskText(const AText: string): string;
 
 implementation
 
 uses
   Winapi.Windows, Winapi.Winsock2, System.SyncObjs, System.Generics.Collections, System.DateUtils,
-  System.NetEncoding;
+  System.NetEncoding, System.RegularExpressions;
 
 const
   QueueLimit = 50000;
@@ -44,6 +50,24 @@ const
   UdpBatchBytes = 48 * 1024;
   DefaultPipe = 'LumiLogRelay';
   DefaultUdpPort = 51515;
+
+  { what LumiLogMaskText replaces, in this order; the same in every client (..\mask-cases.tsv) }
+  MaskKeys = 'password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credential';
+  MaskName = '((?:' + MaskKeys + ')[A-Za-z_]*["'']?\s*[:=]\s*';
+  MaskCount = 9;
+  MaskPatterns: array[0..MaskCount - 1] of string = (
+    'eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}',
+    '(^|[^A-Za-z0-9])(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{8,}',
+    MaskName + ')"[^"]*"',
+    MaskName + ')''[^'']*''',
+    MaskName + '["'']?)[^\s"'',;&}]+',
+    '([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)',
+    '(^|[^0-9])([0-9]{6}-[1-8])[0-9]{6}(?![0-9])',
+    '(^|[^0-9])[0-9]{4}([- ])[0-9]{4}[- ][0-9]{4}([- ][0-9]{4})(?![0-9])',
+    '(^|[^0-9])(01[016789][- ]?)[0-9]{3,4}([- ]?[0-9]{4})(?![0-9])');
+  MaskStars: array[0..MaskCount - 1] of string = ('****', '$1$2$3****', '$1"****"', '$1''****''', '$1****', '$1***$2',
+    '$1$2******', '$1****$2****$2****$3', '$1$2****$3');
+  MaskIgnoreCase: array[0..MaskCount - 1] of Boolean = (False, True, True, True, True, False, False, False, False);
 
 type
   TEntry = record
@@ -66,14 +90,15 @@ type
   end;
 
 var
-  Gate: TCriticalSection;
+  Gate, MaskGate: TCriticalSection;
   Wake: TEvent;
   Waiting: TQueue<TEntry>;
   Seq, Dropped: Int64;
   App, Exe, PipeName, UdpHost: string;
   UdpPort: Integer;
   Sender: TSender;
-  Stopping: Boolean;
+  Stopping, Masking, MasksReady: Boolean;
+  Masks: array[0..MaskCount - 1] of TRegEx;
 
 function Quote(const AValue: string): string;
 var
@@ -103,15 +128,55 @@ begin
   end;
 end;
 
-function Item(const AEntry: TEntry): string;
+function LumiLogMaskText(const AText: string): string;
+var
+  I: Integer;
 begin
+  Result := AText;
+  { one at a time: a TRegEx keeps the text it works on. A lock of its own, so that a thread that logs never waits for this }
+  MaskGate.Enter;
+  try
+    if not MasksReady then
+    begin
+      for I := 0 to MaskCount - 1 do
+        if MaskIgnoreCase[I] then
+          Masks[I] := TRegEx.Create(MaskPatterns[I], [roIgnoreCase])
+        else
+          Masks[I] := TRegEx.Create(MaskPatterns[I]);
+      MasksReady := True;
+    end;
+    for I := 0 to MaskCount - 1 do
+      Result := Masks[I].Replace(Result, MaskStars[I]);
+  finally
+    MaskGate.Leave;
+  end;
+end;
+
+procedure LumiLogMask(AOn: Boolean = True);
+begin
+  Masking := AOn;
+end;
+
+function Item(const AEntry: TEntry): string;
+var
+  Text, Detail: string;
+begin
+  Text := AEntry.Text;
+  Detail := AEntry.Detail;
+  if Masking then
+  begin
+    Text := LumiLogMaskText(Text);
+    if (Detail <> '') and (AEntry.DetailType <> 'binary') then
+      Detail := LumiLogMaskText(Detail);
+  end;
+
   { the time in UTC: the viewer shows it in its own zone }
   Result := '{"seq":' + IntToStr(AEntry.Seq) + ',"time":"' +
     FormatDateTime('yyyy"-"mm"-"dd"T"hh":"nn":"ss"."zzz"Z"', TTimeZone.Local.ToUniversalTime(AEntry.Time)) +
-    '","level":' + IntToStr(Ord(AEntry.Level)) + ',"tag":' + Quote(AEntry.Tag) + ',"text":' + Quote(AEntry.Text);
-  if AEntry.Detail <> '' then
+    '","level":' + IntToStr(Ord(AEntry.Level)) + ',"tag":' + Quote(AEntry.Tag) + ',"text":' + Quote(Text);
+  if Detail <> '' then
   begin
-    Result := Result + ',"detail":' + Quote(AEntry.Detail);
+    Result := Result + ',"detail":' + Quote(Detail);
     if AEntry.DetailType <> '' then
       Result := Result + ',"detailType":' + Quote(AEntry.DetailType);
   end;
@@ -180,9 +245,10 @@ end;
 procedure TSender.Execute;
 var
   Hello, Empty: Boolean;
-  Limit, Count, Bytes, Size, I: Integer;
+  Limit, Count, Bytes, Size, Taken, I: Integer;
   Lost: Int64;
   Items: TStringBuilder;
+  Batch: TArray<TEntry>;
   Entry: TEntry;
   One: string;
 begin
@@ -224,27 +290,40 @@ begin
           Continue;
       end;
 
-      { a batch: taken from the queue only when it has been sent }
+      { a batch: taken from the queue only when it has been sent. The entries are only copied under the lock
+        and written (and masked) outside it: a thread that logs never waits for that work }
       Items.Clear;
       Count := 0;
       Bytes := 0;
       Gate.Enter;
       try
         Lost := Dropped;
+        Taken := Waiting.Count;
+        if Taken > BatchItems then
+          Taken := BatchItems;
+        SetLength(Batch, Taken);
+        Taken := 0;
         for Entry in Waiting do
         begin
-          One := Item(Entry);
-          Size := TEncoding.UTF8.GetByteCount(One) + 1;
-          if (Count > 0) and ((Count >= BatchItems) or (Bytes + Size > Limit)) then
+          if Taken = Length(Batch) then
             Break;
-          if Count > 0 then
-            Items.Append(',');
-          Items.Append(One);
-          Inc(Bytes, Size);
-          Inc(Count);
+          Batch[Taken] := Entry;
+          Inc(Taken);
         end;
       finally
         Gate.Leave;
+      end;
+      for Entry in Batch do
+      begin
+        One := Item(Entry);
+        Size := TEncoding.UTF8.GetByteCount(One) + 1;
+        if (Count > 0) and ((Count >= BatchItems) or (Bytes + Size > Limit)) then
+          Break;
+        if Count > 0 then
+          Items.Append(',');
+        Items.Append(One);
+        Inc(Bytes, Size);
+        Inc(Count);
       end;
 
       if Send('{"type":"batch","app":' + Quote(App) + ',"pid":' + IntToStr(GetCurrentProcessId) + ',"dropped":' +
@@ -304,6 +383,9 @@ begin
     end
     else if SameText(Copy(Target, 1, 7), 'pipe://') and (Length(Target) > 7) then
       PipeName := Copy(Target, 8, MaxInt);
+    Target := LowerCase(GetEnvironmentVariable('LUMI_LOG_MASK'));
+    if (Target = '1') or (Target = 'true') or (Target = 'on') or (Target = 'yes') then
+      LumiLogMask(True);
 
     Stopping := False;
     Sender := TSender.Create(False);
@@ -379,6 +461,7 @@ end;
 
 initialization
   Gate := TCriticalSection.Create;
+  MaskGate := TCriticalSection.Create;
   Wake := TEvent.Create(nil, False, False, '');
   Waiting := TQueue<TEntry>.Create;
 
@@ -386,6 +469,7 @@ finalization
   LumiLogStop;
   Waiting.Free;
   Wake.Free;
+  MaskGate.Free;
   Gate.Free;
 
 end.

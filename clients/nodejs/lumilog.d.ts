@@ -13,6 +13,10 @@ export type DetailType = "json" | "xml" | "html" | "sql" | "yaml" | "text" | "bi
 export function start(app: string): void;
 /** Sends what is left (for at most a few seconds). */
 export function stop(): Promise<void>;
+/** Sensitive values in the texts and the details are replaced by stars before they are sent (also: LUMI_LOG_MASK=1). */
+export function mask(on?: boolean): void;
+/** text with its sensitive values replaced by stars (what mask(true) does to every entry). */
+export function maskText(text: string): string;
 
 export function info(tag: string, text: string): void;
 export function warn(tag: string, text: string): void;

@@ -73,6 +73,8 @@ They work as the lumi side does: a queue, a background thread that sends in batc
 
 A program that already uses a logging library needs no change in its code, only a handler: there is one for `ILogger` of C#, `java.util.logging`, `logging` of Python, `log/slog` of Go and `console` of Node.js.
 
+With the environment variable `LUMI_LOG_MASK=1` they replace values such as passwords, tokens and e-mail addresses by stars before sending. The rules are in [clients/README.en.md](clients/README.en.md#masking-sensitive-values).
+
 How to use each one, how to send a detail (JSON, binary) and what to check when nothing arrives are in [clients/README.en.md](clients/README.en.md). Programs ready to run are in the folder [samples](samples/README.en.md).
 
 From any other language, write one JSON object to the pipe or send it by UDP. The same document has the smallest samples, and the format is in [clients/PROTOCOL.en.md](clients/PROTOCOL.en.md).
@@ -100,14 +102,14 @@ Starting the viewer while one runs opens no new window: the files on the command
 - Open a log file with **File > Open Log File**, or drop it on the window.
 - The button at the top left pauses listening. What comes in meanwhile is kept, and appears in the list when the button is pressed again.
 - The pin button beside it keeps the position: new entries do not move the place you are reading.
+- The buttons after it are the commands used most: open a log file, save the shown logs, clear all, newest first, the detail pane, kept filters, clear the filters, and the options.
 - When entries sent by UDP are lost on the way, a line `N entries were lost` is put where their numbers skip.
 - UDP has no authentication. With other computers allowed, anyone who reaches the port can send entries: narrow it with **Addresses to receive from**.
 - When an entry of ERROR or worse comes in while the viewer is behind other windows, its taskbar button flashes. The options widen this to WARNING, turn it off, or add a sound.
 
 ### Filtering and searching
 
-- **Source**: the logs of one program or file only. Ctrl+W takes the chosen source out of the list.
-- **Level, Tag**: chosen with the ▼ in the list's headers, as in a spreadsheet.
+- **Level, Source, Tag**: chosen with the ▼ in the list's headers, as in a spreadsheet. Ctrl+W takes the source of the chosen line out of the list.
 - **View > Range**: all, from now, the last 5 minutes, the last hour, today.
 - **Search**: looks in the message, the tag and the detail. Only the matching lines stay, with the matching text marked. Ctrl+F goes to the search box; F3 and Shift+F3 go to the next and the previous line.
 
@@ -124,7 +126,7 @@ NOT binds first, then AND, then OR. Upper and lower case are the same.
 
 Enter (Ctrl+R) in the search box fixes the search, and the next one looks only within its results. Esc undoes the last fixed search, Ctrl+Shift+R all of them.
 
-- **Kept filters**: **View > Kept Filters** (Ctrl+Shift+S) keeps the source, levels, tags and searches as they are under a name, and brings them back.
+- **Kept filters**: **View > Kept Filters** (Ctrl+Shift+F) keeps the source, levels, tags and searches as they are under a name, and brings them back.
 - **Errors and warnings**: `Errors N` and `Warnings N` in the status bar show only that level and worse when pressed, and everything again at the next press.
 - **Marks**: a word or a `/regular expression/` with a colour on the **Marks** page of the options colours that part of the messages. Up to six.
 

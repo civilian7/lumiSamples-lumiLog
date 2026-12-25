@@ -10,6 +10,8 @@
 //!
 //! The thread that logs only puts the entry in a queue; a background thread sends them in batches.
 //! Where to: the environment variable LUMI_LOG_RELAY = pipe://name (default pipe://LumiLogRelay) or udp://host:port.
+//! Sensitive values (passwords, tokens, e-mail addresses, ...) are replaced by stars before they leave the program
+//! when LUMI_LOG_MASK=1 is set or mask(true) is called: ../README.md
 //! The time is sent in UTC (the viewer shows it in its own zone). The protocol: ../PROTOCOL.md
 #![allow(dead_code)]
 
@@ -17,6 +19,7 @@ use std::collections::VecDeque;
 use std::fs::{File, OpenOptions};
 use std::io::Write;
 use std::net::UdpSocket;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Condvar, Mutex, OnceLock};
 use std::thread::{self, JoinHandle};
 use std::time::{Duration, SystemTime, UNIX_EPOCH};
@@ -34,6 +37,9 @@ const PIPE_BATCH_BYTES: usize = 256 * 1024;
 const UDP_BATCH_BYTES: usize = 48 * 1024;
 const RETRY: Duration = Duration::from_millis(1000);
 
+static MASKING: AtomicBool = AtomicBool::new(false);
+
+#[derive(Clone)]
 struct Entry {
     seq: u64,
     time: SystemTime,
@@ -95,6 +101,11 @@ pub fn start(app: &str) {
         Target::Pipe("LumiLogRelay".to_string())
     };
 
+    let masked = std::env::var("LUMI_LOG_MASK").unwrap_or_default().to_lowercase();
+    if matches!(masked.as_str(), "1" | "true" | "on" | "yes") {
+        mask(true);
+    }
+
     let app = state.app.clone();
     state.sender = Some(thread::Builder::new().name("lumilog".into()).spawn(move || run(app, target)).unwrap());
 }
@@ -155,6 +166,255 @@ pub fn log_bytes(level: u8, tag: &str, text: &str, bytes: &[u8]) {
     log(level, tag, text, Some(&base64(bytes)), Some("binary"));
 }
 
+/// Sensitive values in the texts and the details are replaced by stars before they are sent.
+pub fn mask(on: bool) {
+    MASKING.store(on, Ordering::Relaxed);
+}
+
+/// text with its sensitive values replaced by stars (what mask(true) does to every entry).
+pub fn mask_text(text: &str) -> String {
+    // what is replaced, in this order; the same in every client (../mask-cases.tsv)
+    const RULES: [Rule; 9] =
+        [mask_jwt, mask_scheme, mask_double_quoted, mask_single_quoted, mask_value, mask_mail, mask_person, mask_card, mask_phone];
+    let mut letters: Vec<char> = text.chars().collect();
+    for rule in RULES {
+        let mut out = Vec::with_capacity(letters.len());
+        let mut at = 0;
+        while at < letters.len() {
+            match rule(&letters, at, &mut out) {
+                Some(end) => at = end,
+                None => {
+                    out.push(letters[at]);
+                    at += 1;
+                }
+            }
+        }
+        letters = out;
+    }
+    letters.into_iter().collect()
+}
+
+// A rule is a regular expression written by hand (no dependencies): it tries to match at one place only,
+// and when it does it writes the replacement and returns where the match ends. Letters and digits are ASCII.
+type Rule = fn(text: &[char], at: usize, out: &mut Vec<char>) -> Option<usize>;
+
+// eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}  ->  ****
+fn mask_jwt(text: &[char], at: usize, out: &mut Vec<char>) -> Option<usize> {
+    let part = |letter: char| letter.is_ascii_alphanumeric() || letter == '_' || letter == '-';
+    let mut end = word(text, at, "eyJ", false)?;
+    for section in 0..3 {
+        if section > 0 {
+            end = one(text, end, |letter| letter == '.')?;
+        }
+        end = span(text, end, part, 5)?;
+    }
+    stars(out, 4);
+    Some(end)
+}
+
+// (?i)(^|[^A-Za-z0-9])(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{8,}  ->  \1\2\3****
+fn mask_scheme(text: &[char], at: usize, out: &mut Vec<char>) -> Option<usize> {
+    for &from in starts(text, at, |letter| letter.is_ascii_alphanumeric()).iter().flatten() {
+        let Some(name) = word(text, from, "bearer", true).or_else(|| word(text, from, "basic", true)) else { continue };
+        let Some(value) = span(text, name, space, 1) else { continue };
+        let Some(end) = span(text, value, |letter| letter.is_ascii_alphanumeric() || "._~+/=-".contains(letter), 8) else { continue };
+        out.extend(&text[at..value]);
+        stars(out, 4);
+        return Some(end);
+    }
+    None
+}
+
+// (?i)((?:KEYS)[A-Za-z_]*["']?\s*[:=]\s*)"[^"]*"  ->  \1"****"
+fn mask_double_quoted(text: &[char], at: usize, out: &mut Vec<char>) -> Option<usize> {
+    mask_quoted(text, at, out, '"')
+}
+
+// (?i)((?:KEYS)[A-Za-z_]*["']?\s*[:=]\s*)'[^']*'  ->  \1'****'
+fn mask_single_quoted(text: &[char], at: usize, out: &mut Vec<char>) -> Option<usize> {
+    mask_quoted(text, at, out, '\'')
+}
+
+fn mask_quoted(text: &[char], at: usize, out: &mut Vec<char>, mark: char) -> Option<usize> {
+    let value = one(text, assignment(text, at)?, |letter| letter == mark)?;
+    let end = one(text, span(text, value, |letter| letter != mark, 0)?, |letter| letter == mark)?;
+    out.extend(&text[at..value]);
+    stars(out, 4);
+    out.push(mark);
+    Some(end)
+}
+
+// (?i)((?:KEYS)[A-Za-z_]*["']?\s*[:=]\s*["']?)[^\s"',;&}]+  ->  \1****
+fn mask_value(text: &[char], at: usize, out: &mut Vec<char>) -> Option<usize> {
+    let mark = assignment(text, at)?;
+    let value = one(text, mark, |letter| letter == '"' || letter == '\'').unwrap_or(mark);
+    let end = span(text, value, |letter| !space(letter) && !"\"',;&}".contains(letter), 1)?;
+    out.extend(&text[at..value]);
+    stars(out, 4);
+    Some(end)
+}
+
+// ([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)  ->  \1***\2
+fn mask_mail(text: &[char], at: usize, out: &mut Vec<char>) -> Option<usize> {
+    let label = |letter: char| letter.is_ascii_alphanumeric() || letter == '-';
+    let name = span(text, at, |letter| letter.is_ascii_alphanumeric() || "._%+-".contains(letter), 1)?;
+    let domain = || {
+        let mut end = span(text, one(text, name, |letter| letter == '@')?, label, 1)?;
+        let mut dots = 0;
+        while let Some(next) = one(text, end, |letter| letter == '.').and_then(|next| span(text, next, label, 1)) {
+            end = next;
+            dots += 1;
+        }
+        Some(end).filter(|_| dots > 0)
+    };
+    match domain() {
+        Some(end) => {
+            out.push(text[at]);
+            stars(out, 3);
+            out.extend(&text[name..end]);
+            Some(end)
+        }
+        // no address ends this name, so none starts inside it either: the whole name is passed at once
+        None => {
+            out.extend(&text[at..name]);
+            Some(name)
+        }
+    }
+}
+
+// (^|[^0-9])([0-9]{6}-[1-8])[0-9]{6}(?![0-9])  ->  \1\2******
+fn mask_person(text: &[char], at: usize, out: &mut Vec<char>) -> Option<usize> {
+    for &from in starts(text, at, digit).iter().flatten() {
+        let Some(shown) = run_of(text, from, 6)
+            .and_then(|birth| one(text, birth, |letter| letter == '-'))
+            .and_then(|dash| one(text, dash, |letter| ('1'..='8').contains(&letter)))
+        else {
+            continue;
+        };
+        let Some(hidden) = run_of(text, shown, 6) else { continue };
+        let Some(end) = no_digit(text, hidden) else { continue };
+        out.extend(&text[at..shown]);
+        stars(out, 6);
+        return Some(end);
+    }
+    None
+}
+
+// (^|[^0-9])[0-9]{4}([- ])[0-9]{4}[- ][0-9]{4}([- ][0-9]{4})(?![0-9])  ->  \1****\2****\2****\3
+fn mask_card(text: &[char], at: usize, out: &mut Vec<char>) -> Option<usize> {
+    let gap = |letter: char| letter == '-' || letter == ' ';
+    for &from in starts(text, at, digit).iter().flatten() {
+        let Some(second) = run_of(text, from, 4).and_then(|end| one(text, end, gap)) else { continue };
+        let Some(third) = run_of(text, second, 4).and_then(|end| one(text, end, gap)) else { continue };
+        let Some(shown) = run_of(text, third, 4) else { continue };
+        let Some(end) = one(text, shown, gap).and_then(|last| run_of(text, last, 4)).and_then(|end| no_digit(text, end)) else {
+            continue;
+        };
+        out.extend(&text[at..from]);
+        for _ in 0..3 {
+            stars(out, 4);
+            out.push(text[second - 1]);
+        }
+        out.pop();
+        out.extend(&text[shown..end]);
+        return Some(end);
+    }
+    None
+}
+
+// (^|[^0-9])(01[016789][- ]?)[0-9]{3,4}([- ]?[0-9]{4})(?![0-9])  ->  \1\2****\3
+fn mask_phone(text: &[char], at: usize, out: &mut Vec<char>) -> Option<usize> {
+    let gap = |letter: char| letter == '-' || letter == ' ';
+    for &from in starts(text, at, digit).iter().flatten() {
+        let Some(prefix) = word(text, from, "01", false).and_then(|end| one(text, end, |letter| "016789".contains(letter))) else {
+            continue;
+        };
+        let hidden = one(text, prefix, gap).unwrap_or(prefix);
+        // greedy: four digits first, then three
+        for count in [4, 3] {
+            let Some(shown) = run_of(text, hidden, count) else { continue };
+            let Some(end) = run_of(text, one(text, shown, gap).unwrap_or(shown), 4).and_then(|end| no_digit(text, end)) else {
+                continue;
+            };
+            out.extend(&text[at..hidden]);
+            stars(out, 4);
+            out.extend(&text[shown..end]);
+            return Some(end);
+        }
+    }
+    None
+}
+
+// (?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credential)[A-Za-z_]*["']?\s*[:=]\s*
+fn assignment(text: &[char], at: usize) -> Option<usize> {
+    const PLAIN: [&str; 7] = ["password", "passwd", "pwd", "secret", "token", "authorization", "credential"];
+    const WITH_KEY: [&str; 3] = ["api", "access", "private"];
+    let key = PLAIN.iter().find_map(|name| word(text, at, name, true)).or_else(|| {
+        let name = WITH_KEY.iter().find_map(|name| word(text, at, name, true))?;
+        word(text, one(text, name, |letter| letter == '_' || letter == '-').unwrap_or(name), "key", true)
+    })?;
+    let name = span(text, key, |letter| letter.is_ascii_alphabetic() || letter == '_', 0)?;
+    let mark = one(text, name, |letter| letter == '"' || letter == '\'').unwrap_or(name);
+    let sign = one(text, span(text, mark, space, 0)?, |letter| letter == ':' || letter == '=')?;
+    span(text, sign, space, 0)
+}
+
+// (^|[^...]): where the rest may start, in the order a regular expression tries them
+fn starts(text: &[char], at: usize, inside: fn(char) -> bool) -> [Option<usize>; 2] {
+    [Some(at).filter(|_| at == 0), Some(at + 1).filter(|_| !inside(text[at]))]
+}
+
+// (?![0-9]): the match may end here (nothing is taken)
+fn no_digit(text: &[char], at: usize) -> Option<usize> {
+    match text.get(at) {
+        Some(letter) if digit(*letter) => None,
+        _ => Some(at),
+    }
+}
+
+// the literal word: where it ends
+fn word(text: &[char], at: usize, word: &str, any_case: bool) -> Option<usize> {
+    let mut end = at;
+    for letter in word.chars() {
+        let found = *text.get(end)?;
+        if found != letter && !(any_case && found.to_ascii_lowercase() == letter) {
+            return None;
+        }
+        end += 1;
+    }
+    Some(end)
+}
+
+// one character of a class: where it ends
+fn one(text: &[char], at: usize, fits: impl Fn(char) -> bool) -> Option<usize> {
+    text.get(at).filter(|letter| fits(**letter)).map(|_| at + 1)
+}
+
+// as many characters of a class as there are, at least `least`: where they end
+fn span(text: &[char], at: usize, fits: impl Fn(char) -> bool, least: usize) -> Option<usize> {
+    let count = text[at.min(text.len())..].iter().take_while(|letter| fits(**letter)).count();
+    Some(at + count).filter(|_| count >= least)
+}
+
+// [0-9]{count}: where they end
+fn run_of(text: &[char], at: usize, count: usize) -> Option<usize> {
+    let end = at + count;
+    Some(end).filter(|_| end <= text.len() && text[at..end].iter().all(|letter| digit(*letter)))
+}
+
+fn digit(letter: char) -> bool {
+    letter.is_ascii_digit()
+}
+
+// \s as the other clients have it: the white space of Unicode and the four separators 1C..1F
+fn space(letter: char) -> bool {
+    letter.is_whitespace() || ('\x1c'..='\x1f').contains(&letter)
+}
+
+fn stars(out: &mut Vec<char>, count: usize) {
+    out.extend(std::iter::repeat('*').take(count));
+}
+
 fn run(app: String, target: Target) {
     let pid = std::process::id();
     let exe = std::env::current_exe().map(|path| path.display().to_string()).unwrap_or_default();
@@ -195,24 +455,25 @@ fn run(app: String, target: Target) {
             hello = true;
         }
 
-        // a batch: taken from the queue only when it has been sent
-        let (items, count, lost) = {
+        // a batch: taken from the queue only when it has been sent. The entries are only copied under the lock
+        // and written (and masked) outside it: a thread that logs never waits for that work
+        let (batch, lost) = {
             let state = shared().state.lock().unwrap();
-            let mut items = String::new();
-            let mut count = 0;
-            for entry in state.waiting.iter() {
-                let one = item(entry);
-                if count > 0 && (count >= BATCH_ITEMS || items.len() + one.len() + 1 > limit) {
-                    break;
-                }
-                if count > 0 {
-                    items.push(',');
-                }
-                items.push_str(&one);
-                count += 1;
-            }
-            (items, count, state.dropped)
+            (state.waiting.iter().take(BATCH_ITEMS).cloned().collect::<Vec<Entry>>(), state.dropped)
         };
+        let mut items = String::new();
+        let mut count = 0;
+        for entry in batch.iter() {
+            let one = item(entry);
+            if count > 0 && (count >= BATCH_ITEMS || items.len() + one.len() + 1 > limit) {
+                break;
+            }
+            if count > 0 {
+                items.push(',');
+            }
+            items.push_str(&one);
+            count += 1;
+        }
 
         let message = format!(
             "{{\"type\":\"batch\",\"app\":{},\"pid\":{pid},\"dropped\":{lost},\"items\":[{items}]}}",
@@ -265,16 +526,19 @@ fn send(link: &mut Option<Link>, message: &str) -> bool {
 }
 
 fn item(entry: &Entry) -> String {
+    let masking = MASKING.load(Ordering::Relaxed);
+    let hide = |value: &str| if masking { mask_text(value) } else { value.to_string() };
     let mut text = format!(
         "{{\"seq\":{},\"time\":\"{}\",\"level\":{},\"tag\":{},\"text\":{}",
         entry.seq,
         iso_time(entry.time),
         entry.level,
         quote(&entry.tag),
-        quote(&entry.text)
+        quote(&hide(&entry.text))
     );
     if let Some(detail) = entry.detail.as_deref().filter(|detail| !detail.is_empty()) {
-        text.push_str(&format!(",\"detail\":{}", quote(detail)));
+        let binary = entry.detail_type.as_deref() == Some("binary");
+        text.push_str(&format!(",\"detail\":{}", if binary { quote(detail) } else { quote(&hide(detail)) }));
         if let Some(kind) = entry.detail_type.as_deref().filter(|kind| !kind.is_empty()) {
             text.push_str(&format!(",\"detailType\":{}", quote(kind)));
         }

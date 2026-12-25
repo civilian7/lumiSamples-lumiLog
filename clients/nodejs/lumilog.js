@@ -10,6 +10,8 @@
 //
 // Logging only puts the entry in a queue; it is sent in batches when the event loop is free.
 // Where to: the environment variable LUMI_LOG_RELAY = pipe://name (default pipe://LumiLogRelay) or udp://host:port.
+// Sensitive values (passwords, tokens, e-mail addresses, ...) are replaced by stars before they leave the program
+// when LUMI_LOG_MASK=1 is set or mask(true) is called: ../README.md
 // The protocol: ../PROTOCOL.md
 "use strict";
 
@@ -26,6 +28,21 @@ let seq = 0, dropped = 0;
 let app = "", started = false, stopping = false, busy = false, hello = false;
 let pipeName = "LumiLogRelay", udpHost = null, udpPort = 51515;
 let pipe = null, udp = null, timer = null, whenDone = null;
+let masking = false;
+
+// what maskText replaces, in this order; the same in every client (../mask-cases.tsv)
+const KEYS = "password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credential";
+const MASKS = [
+  [/eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}/g, "****"],
+  [/(^|[^A-Za-z0-9])(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{8,}/gi, "$1$2$3****"],
+  [new RegExp("((?:" + KEYS + ")[A-Za-z_]*[\"']?\\s*[:=]\\s*)\"[^\"]*\"", "gi"), '$1"****"'],
+  [new RegExp("((?:" + KEYS + ")[A-Za-z_]*[\"']?\\s*[:=]\\s*)'[^']*'", "gi"), "$1'****'"],
+  [new RegExp("((?:" + KEYS + ")[A-Za-z_]*[\"']?\\s*[:=]\\s*[\"']?)[^\\s\"',;&}]+", "gi"), "$1****"],
+  [/([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)/g, "$1***$2"],
+  [/(^|[^0-9])([0-9]{6}-[1-8])[0-9]{6}(?![0-9])/g, "$1$2******"],
+  [/(^|[^0-9])[0-9]{4}([- ])[0-9]{4}[- ][0-9]{4}([- ][0-9]{4})(?![0-9])/g, "$1****$2****$2****$3"],
+  [/(^|[^0-9])(01[016789][- ]?)[0-9]{3,4}([- ]?[0-9]{4})(?![0-9])/g, "$1$2****$3"],
+];
 
 /** Starts sending. The viewer lists the program as "app (pid)". */
 function start(appName) {
@@ -37,8 +54,19 @@ function start(appName) {
     udpHost = colon > 0 ? address.slice(0, colon) : address;
     udpPort = colon > 0 ? Number(address.slice(colon + 1)) || 51515 : 51515;
   } else if (/^pipe:\/\/./i.test(target)) pipeName = target.slice(7);
+  if (/^(1|true|on|yes)$/i.test(process.env.LUMI_LOG_MASK || "")) mask(true);
   started = true;
   stopping = false;
+}
+
+/** Sensitive values in the texts and the details are replaced by stars before they are sent. */
+function mask(on = true) { masking = Boolean(on); }
+
+/** text with its sensitive values replaced by stars (what mask(true) does to every entry). */
+function maskText(text) {
+  text = String(text);
+  for (const [pattern, stars] of MASKS) text = text.replace(pattern, stars);
+  return text;
 }
 
 /** Sends what is left (for at most a few seconds). Resolves when it is done. */
@@ -84,6 +112,14 @@ function captureConsole(tag) {
     const original = console[name].bind(console);
     console[name] = (...values) => { log(levels[name], tag || "console", util.format(...values)); original(...values); };
   }
+}
+
+function itemOf(entry) {
+  if (masking) {
+    entry = Object.assign({}, entry, { text: maskText(entry.text) });
+    if (entry.detail !== undefined && entry.detailType !== "binary") entry.detail = maskText(entry.detail);
+  }
+  return JSON.stringify(entry);
 }
 
 function disconnect() {
@@ -133,7 +169,7 @@ function pump() {
   const items = [];
   let bytes = 0;
   for (const entry of waiting) {
-    const item = JSON.stringify(entry), size = Buffer.byteLength(item, "utf8") + 1;
+    const item = itemOf(entry), size = Buffer.byteLength(item, "utf8") + 1;
     if (items.length > 0 && (items.length >= BATCH_ITEMS || bytes + size > limit)) break;
     items.push(item);
     bytes += size;
@@ -151,4 +187,4 @@ function pump() {
   });
 }
 
-module.exports = { TRACE, DEBUG, INFO, WARN, ERROR, FATAL, start, stop, info, warn, error, log, logBytes, logObject, captureConsole };
+module.exports = { TRACE, DEBUG, INFO, WARN, ERROR, FATAL, start, stop, mask, maskText, info, warn, error, log, logBytes, logObject, captureConsole };

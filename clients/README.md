@@ -366,6 +366,43 @@ LUMI_LOG_RELAY=udp://192.168.0.10:51515
 
 다른 PC에서 받으려면 뷰어의 **도구 > 옵션**에서 **다른 PC에서도 받기**를 켭니다. **받을 PC의 주소**를 적어 두면 그 주소에서 온 것만 받습니다.
 
+## 민감 정보 가리기
+
+비밀번호나 토큰 같은 값이 로그에 섞여 나가지 않게, 보내기 전에 별표로 바꿀 수 있습니다. 가리는 일은 보내는 프로그램 안에서 끝나므로 가려진 값은 파이프나 네트워크로 나가지 않고 뷰어의 보관 파일에도 남지 않습니다.
+
+기본은 꺼져 있습니다. 환경 변수로 켜거나 코드에서 켭니다.
+
+```
+LUMI_LOG_MASK=1
+```
+
+| 언어 | 켜기 | 글 하나만 가려 보기 |
+|---|---|---|
+| C# | `LumiLog.Mask();` | `LumiLog.MaskText(text)` |
+| Java | `LumiLog.mask(true);` | `LumiLog.maskText(text)` |
+| Rust | `lumilog::mask(true);` | `lumilog::mask_text(text)` |
+| Delphi | `LumiLogMask;` | `LumiLogMaskText(Text)` |
+| Python | `lumilog.mask()` | `lumilog.mask_text(text)` |
+| Node.js | `lumilog.mask();` | `lumilog.maskText(text)` |
+| Go | `lumilog.Mask(true)` | `lumilog.MaskText(text)` |
+| C++ | `lumilog::mask();` | `lumilog::mask_text(text)` |
+
+메시지와 상세에 적용됩니다. 바이너리 상세는 건드리지 않습니다.
+
+| 가리는 것 | 보기 | 보낸 모양 |
+|---|---|---|
+| JWT | `eyJhbGciOi….eyJzdWIi….abcDEF` | `****` |
+| `Bearer`, `Basic` 뒤의 값 | `Basic dXNlcjpwYXNzd29yZA==` | `Basic ****` |
+| 이름이 비밀번호·토큰·키인 값 | `password=hunter2`, `"api_key": "AKIA…"` | `password=****`, `"api_key": "****"` |
+| 이메일 주소 | `hong.gildong@example.co.kr` | `h***@example.co.kr` |
+| 주민등록번호 | `900101-1234567` | `900101-1******` |
+| 카드 번호 | `1234-5678-9012-3456` | `****-****-****-3456` |
+| 휴대전화 번호 | `010-1234-5678` | `010-****-5678` |
+
+이름으로 가리는 값은 이름에 `password`, `passwd`, `pwd`, `secret`, `token`, `api_key`, `access_key`, `private_key`, `authorization`, `credential`이 들어가고 바로 뒤에 `:`나 `=`가 오는 것입니다. 대소문자는 가리지 않습니다.
+
+모양으로 찾는 방식이라 빠지는 것이 있습니다. 위 표에 없는 모양의 비밀은 그대로 나가고, `tokens=120`처럼 비밀이 아닌 값이 가려지기도 합니다. 꼭 숨겨야 하는 값은 처음부터 로그에 쓰지 않는 것이 맞습니다. 모든 클라이언트가 같은 규칙을 쓰며 시험 사례는 [mask-cases.tsv](mask-cases.tsv)에 있습니다.
+
 ## 상세 내용 보내기
 
 메시지에 상세 내용을 따로 붙일 수 있습니다. 뷰어 아래쪽 상세 창에 나오고 종류에 맞춰 색을 입히거나 정리해서 보여 줍니다.

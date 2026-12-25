@@ -7,6 +7,8 @@
 //
 // The thread that logs only puts the entry in a queue; a background thread sends them in batches.
 // Where to: the environment variable LUMI_LOG_RELAY = pipe://name (default pipe://LumiLogRelay) or udp://host:port.
+// Sensitive values (passwords, tokens, e-mail addresses, ...) are replaced by stars before they leave the program
+// when LUMI_LOG_MASK=1 is set or LumiLog.mask(true) is called: ../README.md
 // The protocol: ../PROTOCOL.md
 import java.io.RandomAccessFile;
 import java.net.DatagramPacket;
@@ -17,6 +19,7 @@ import java.time.OffsetDateTime;
 import java.time.format.DateTimeFormatter;
 import java.util.ArrayDeque;
 import java.util.Base64;
+import java.util.regex.Pattern;
 
 public final class LumiLog {
     public static final int TRACE = 0, DEBUG = 1, INFO = 2, WARN = 3, ERROR = 4, FATAL = 5;
@@ -39,6 +42,25 @@ public final class LumiLog {
     private static boolean stopping;
     private static RandomAccessFile pipe;
     private static DatagramSocket udp;
+    private static volatile boolean masking;
+
+    // what maskText replaces, in this order; the same in every client (../mask-cases.tsv)
+    private static final String KEYS = "password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credential";
+    private static final String KEY = "((?:" + KEYS + ")[A-Za-z_]*[\"']?\\s*[:=]\\s*";
+    private static final Pattern[] MASKS = {
+        Pattern.compile("eyJ[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}\\.[A-Za-z0-9_-]{5,}"),
+        Pattern.compile("(^|[^A-Za-z0-9])(bearer|basic)(\\s+)[A-Za-z0-9._~+/=-]{8,}", Pattern.CASE_INSENSITIVE),
+        Pattern.compile(KEY + ")\"[^\"]*\"", Pattern.CASE_INSENSITIVE),
+        Pattern.compile(KEY + ")'[^']*'", Pattern.CASE_INSENSITIVE),
+        Pattern.compile(KEY + "[\"']?)[^\\s\"',;&}]+", Pattern.CASE_INSENSITIVE),
+        Pattern.compile("([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9-]+(?:\\.[A-Za-z0-9-]+)+)"),
+        Pattern.compile("(^|[^0-9])([0-9]{6}-[1-8])[0-9]{6}(?![0-9])"),
+        Pattern.compile("(^|[^0-9])[0-9]{4}([- ])[0-9]{4}[- ][0-9]{4}([- ][0-9]{4})(?![0-9])"),
+        Pattern.compile("(^|[^0-9])(01[016789][- ]?)[0-9]{3,4}([- ]?[0-9]{4})(?![0-9])"),
+    };
+    private static final String[] STARS = {
+        "****", "$1$2$3****", "$1\"****\"", "$1'****'", "$1****", "$1***$2", "$1$2******", "$1****$2****$2****$3", "$1$2****$3",
+    };
 
     private LumiLog() { }
 
@@ -60,11 +82,24 @@ public final class LumiLog {
             } else if (target.toLowerCase().startsWith("pipe://") && target.length() > 7)
                 pipeName = target.substring(7);
 
+            String masked = System.getenv("LUMI_LOG_MASK");
+            if (masked != null && (masked.equals("1") || masked.equalsIgnoreCase("true") || masked.equalsIgnoreCase("on") || masked.equalsIgnoreCase("yes")))
+                mask(true);
+
             stopping = false;
             sender = new Thread(LumiLog::run, "LumiLog");
             sender.setDaemon(true);
             sender.start();
         }
+    }
+
+    /** Sensitive values in the texts and the details are replaced by stars before they are sent. */
+    public static void mask(boolean on) { masking = on; }
+
+    /** text with its sensitive values replaced by stars (what mask(true) does to every entry). */
+    public static String maskText(String text) {
+        for (int i = 0; i < MASKS.length; i++) text = MASKS[i].matcher(text).replaceAll(STARS[i]);
+        return text;
     }
 
     /** Sends what is left (for at most a few seconds) and ends the background thread. */
@@ -114,22 +149,30 @@ public final class LumiLog {
                 if (!hello) continue;
             }
 
-            // a batch: taken from the queue only when it has been sent
+            // a batch: taken from the queue only when it has been sent. The entries are only copied under the lock
+            // and written (and masked) outside it: a thread that logs never waits for that work
             int limit = udpHost != null ? UDP_BATCH_BYTES : PIPE_BATCH_BYTES;
             StringBuilder text = new StringBuilder();
             int count = 0, bytes = 0;
             long lost;
+            Entry[] batch;
             synchronized (GATE) {
                 lost = dropped;
+                batch = new Entry[Math.min(WAITING.size(), BATCH_ITEMS)];
+                int taken = 0;
                 for (Entry entry : WAITING) {
-                    String item = item(entry);
-                    int size = item.getBytes(StandardCharsets.UTF_8).length + 1;
-                    if (count > 0 && (count >= BATCH_ITEMS || bytes + size > limit)) break;
-                    if (count > 0) text.append(',');
-                    text.append(item);
-                    bytes += size;
-                    count++;
+                    if (taken == batch.length) break;
+                    batch[taken++] = entry;
                 }
+            }
+            for (Entry entry : batch) {
+                String item = item(entry);
+                int size = item.getBytes(StandardCharsets.UTF_8).length + 1;
+                if (count > 0 && (count >= BATCH_ITEMS || bytes + size > limit)) break;
+                if (count > 0) text.append(',');
+                text.append(item);
+                bytes += size;
+                count++;
             }
 
             String message = "{\"type\":\"batch\",\"app\":" + quote(app) + ",\"pid\":" + pid + ",\"dropped\":" + lost + ",\"items\":[" + text + "]}";
@@ -182,14 +225,19 @@ public final class LumiLog {
     }
 
     private static String item(Entry entry) {
+        String line = entry.text, detail = entry.detail;
+        if (masking) {
+            line = maskText(line);
+            if (detail != null && !"binary".equals(entry.detailType)) detail = maskText(detail);
+        }
         StringBuilder text = new StringBuilder();
         text.append("{\"seq\":").append(entry.seq)
             .append(",\"time\":\"").append(TIME.format(entry.time)).append('"')
             .append(",\"level\":").append(entry.level)
             .append(",\"tag\":").append(quote(entry.tag))
-            .append(",\"text\":").append(quote(entry.text));
-        if (entry.detail != null && !entry.detail.isEmpty()) {
-            text.append(",\"detail\":").append(quote(entry.detail));
+            .append(",\"text\":").append(quote(line));
+        if (detail != null && !detail.isEmpty()) {
+            text.append(",\"detail\":").append(quote(detail));
             if (entry.detailType != null && !entry.detailType.isEmpty()) text.append(",\"detailType\":").append(quote(entry.detailType));
         }
         return text.append('}').toString();

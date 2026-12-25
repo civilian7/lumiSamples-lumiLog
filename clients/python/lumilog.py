@@ -13,14 +13,18 @@ With the standard logging module, nothing else changes in the program:
 
 The thread that logs only puts the entry in a queue; a background thread sends them in batches.
 Where to: the environment variable LUMI_LOG_RELAY = pipe://name (default pipe://LumiLogRelay) or udp://host:port.
+Sensitive values (passwords, tokens, e-mail addresses, ...) are replaced by stars before they leave the program
+when LUMI_LOG_MASK=1 is set or mask(True) is called: ../README.md
 The protocol: ../PROTOCOL.md
 """
 import base64
 import collections
 import datetime
+import itertools
 import json
 import logging
 import os
+import re
 import socket
 import sys
 import threading
@@ -42,6 +46,21 @@ _pipe_name = "LumiLogRelay"
 _udp_address = None
 _pipe = None
 _udp = None
+_masking = False
+
+# what mask_text replaces, in this order; the same in every client (../mask-cases.tsv)
+_KEYS = "password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credential"
+_MASKS = [
+    (re.compile(r"eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}"), "****"),
+    (re.compile(r"(^|[^A-Za-z0-9])(bearer|basic)(\s+)[A-Za-z0-9._~+/=-]{8,}", re.I), r"\1\2\3****"),
+    (re.compile(r"((?:" + _KEYS + r")[A-Za-z_]*[\"']?\s*[:=]\s*)\"[^\"]*\"", re.I), r'\1"****"'),
+    (re.compile(r"((?:" + _KEYS + r")[A-Za-z_]*[\"']?\s*[:=]\s*)'[^']*'", re.I), r"\1'****'"),
+    (re.compile(r"((?:" + _KEYS + r")[A-Za-z_]*[\"']?\s*[:=]\s*[\"']?)[^\s\"',;&}]+", re.I), r"\1****"),
+    (re.compile(r"([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)"), r"\1***\2"),
+    (re.compile(r"(^|[^0-9])([0-9]{6}-[1-8])[0-9]{6}(?![0-9])"), r"\1\2******"),
+    (re.compile(r"(^|[^0-9])[0-9]{4}([- ])[0-9]{4}[- ][0-9]{4}([- ][0-9]{4})(?![0-9])"), r"\1****\2****\2****\3"),
+    (re.compile(r"(^|[^0-9])(01[016789][- ]?)[0-9]{3,4}([- ]?[0-9]{4})(?![0-9])"), r"\1\2****\3"),
+]
 
 
 def start(app):
@@ -59,9 +78,24 @@ def start(app):
             _udp_address = (host, int(port) if port.isdigit() else 51515)
         elif target.lower().startswith("pipe://") and len(target) > 7:
             _pipe_name = target[7:]
+        if os.environ.get("LUMI_LOG_MASK", "").lower() in ("1", "true", "on", "yes"):
+            mask(True)
         _stopping = False
         _sender = threading.Thread(target=_run, name="LumiLog", daemon=True)
         _sender.start()
+
+
+def mask(on=True):
+    """Sensitive values in the texts and the details are replaced by stars before they are sent."""
+    global _masking
+    _masking = bool(on)
+
+
+def mask_text(text):
+    """text with its sensitive values replaced by stars (what mask(True) does to every entry)."""
+    for pattern, stars in _MASKS:
+        text = pattern.sub(stars, text)
+    return text
 
 
 def stop():
@@ -146,6 +180,10 @@ class Handler(logging.Handler):
 
 def _item(entry):
     seq, when, level, tag, text, detail, detail_type = entry
+    if _masking:
+        text = mask_text(text)
+        if detail is not None and detail_type != "binary":
+            detail = mask_text(detail)
     item = {"seq": seq, "time": when.isoformat(timespec="milliseconds"), "level": level, "tag": tag, "text": text}
     if detail is not None:
         item["detail"] = detail
@@ -216,18 +254,20 @@ def _run():
                 time.sleep(_RETRY_SECONDS)
                 continue
 
-        # a batch: taken from the queue only when it has been sent
+        # a batch: taken from the queue only when it has been sent. The entries are only copied under the lock
+        # and written (and masked) outside it: a thread that logs never waits for that work
         limit = _UDP_BATCH_BYTES if _udp_address is not None else _PIPE_BATCH_BYTES
         items, size = [], 0
         with _gate:
             lost = _dropped
-            for entry in _waiting:
-                item = _item(entry)
-                length = len(item.encode("utf-8")) + 1
-                if items and (len(items) >= _BATCH_ITEMS or size + length > limit):
-                    break
-                items.append(item)
-                size += length
+            batch = list(itertools.islice(_waiting, _BATCH_ITEMS))
+        for entry in batch:
+            item = _item(entry)
+            length = len(item.encode("utf-8")) + 1
+            if items and (len(items) >= _BATCH_ITEMS or size + length > limit):
+                break
+            items.append(item)
+            size += length
 
         head = json.dumps({"type": "batch", "app": _app, "pid": pid, "dropped": lost}, ensure_ascii=False)
         if _send(head[:-1] + ',"items":[' + ",".join(items) + "]}"):

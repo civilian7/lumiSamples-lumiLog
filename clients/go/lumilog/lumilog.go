@@ -11,6 +11,8 @@
 //
 // The goroutine that logs only puts the entry in a queue; another one sends them in batches.
 // Where to: the environment variable LUMI_LOG_RELAY = pipe://name (default pipe://LumiLogRelay) or udp://host:port.
+// Sensitive values (passwords, tokens, e-mail addresses, ...) are replaced by stars before they leave the program
+// when LUMI_LOG_MASK=1 is set or Mask(true) is called: ../../README.md
 // The protocol: ../../PROTOCOL.md
 package lumilog
 
@@ -22,6 +24,7 @@ import (
 	"log/slog"
 	"net"
 	"os"
+	"regexp"
 	"strconv"
 	"strings"
 	"sync"
@@ -69,7 +72,40 @@ var (
 	pipeName = "LumiLogRelay"
 	udpAddr  string
 	out      io.WriteCloser
+	masking  bool
 )
+
+// what MaskText replaces, in this order; the same in every client (../../mask-cases.tsv)
+const (
+	maskKeys = `((?:password|passwd|pwd|secret|token|api[_-]?key|access[_-]?key|private[_-]?key|authorization|credential)[A-Za-z_]*["']?`
+	// \s of the other clients: RE2's own \s is ASCII only and has no \v
+	maskSpace  = `\t\n\v\f\r\x1c-\x1f \x{85}\x{a0}\x{1680}\x{2000}-\x{200a}\x{2028}\x{2029}\x{202f}\x{205f}\x{3000}`
+	maskAssign = maskKeys + `[` + maskSpace + `]*[:=][` + maskSpace + `]*`
+)
+
+var masks = []struct {
+	pattern *regexp.Regexp
+	stars   string
+}{
+	{regexp.MustCompile(`eyJ[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}\.[A-Za-z0-9_-]{5,}`), "****"},
+	{regexp.MustCompile(`(?i)(^|[^A-Za-z0-9])(bearer|basic)([` + maskSpace + `]+)[A-Za-z0-9._~+/=-]{8,}`), "${1}${2}${3}****"},
+	{regexp.MustCompile(`(?i)` + maskAssign + `)"[^"]*"`), `${1}"****"`},
+	{regexp.MustCompile(`(?i)` + maskAssign + `)'[^']*'`), `${1}'****'`},
+	{regexp.MustCompile(`(?i)` + maskAssign + `["']?)[^` + maskSpace + `"',;&}]+`), "${1}****"},
+	{regexp.MustCompile(`([A-Za-z0-9._%+-])[A-Za-z0-9._%+-]*(@[A-Za-z0-9-]+(?:\.[A-Za-z0-9-]+)+)`), "${1}***${2}"},
+}
+
+// The numbers. The other clients write them as (^|[^0-9])...(?![0-9]); RE2 has no lookahead, so here the last group
+// takes the character after the number (or the end) and maskNumbers gives it back, and the text gets a space in front
+// in place of ^. See maskNumbers.
+var numberMasks = []struct {
+	pattern *regexp.Regexp
+	stars   string
+}{
+	{regexp.MustCompile(`([^0-9])([0-9]{6}-[1-8])[0-9]{6}([^0-9]|$)`), "${1}${2}******"},
+	{regexp.MustCompile(`([^0-9])[0-9]{4}([- ])[0-9]{4}[- ][0-9]{4}([- ][0-9]{4})([^0-9]|$)`), "${1}****${2}****${2}****${3}"},
+	{regexp.MustCompile(`([^0-9])(01[016789][- ]?)[0-9]{3,4}([- ]?[0-9]{4})([^0-9]|$)`), "${1}${2}****${3}"},
+}
 
 // Start starts the sending goroutine. The viewer lists the program as "app (pid)".
 func Start(appName string) {
@@ -89,9 +125,55 @@ func Start(appName string) {
 	} else if strings.HasPrefix(lower, "pipe://") && len(target) > 7 {
 		pipeName = target[7:]
 	}
+	switch strings.ToLower(os.Getenv("LUMI_LOG_MASK")) {
+	case "1", "true", "on", "yes":
+		masking = true
+	}
 	running, stopping = true, false
 	done = make(chan struct{})
 	go run(done)
+}
+
+// Mask turns the masking on or off: sensitive values in the texts and the details are replaced by stars before they are sent.
+func Mask(on bool) {
+	gate.Lock()
+	masking = on
+	gate.Unlock()
+}
+
+// MaskText returns text with its sensitive values replaced by stars (what Mask(true) does to every entry).
+func MaskText(text string) string {
+	for _, mask := range masks {
+		text = mask.pattern.ReplaceAllString(text, mask.stars)
+	}
+	for _, mask := range numberMasks {
+		text = maskNumbers(text, mask.pattern, mask.stars)
+	}
+	return text
+}
+
+// maskNumbers replaces as ReplaceAllString would if the last group of pattern were the lookahead (?![0-9]).
+// Why it is the same: "a character that is no digit, or the end" holds at exactly the places where the lookahead
+// does, so the leftmost-first match is the same one, only one character longer; that character is not replaced and
+// the search goes on from it, so it can begin the next match. The space in front stands for ^: a number starts
+// with a digit, so the space can only be the first group, and it is taken off again at the end.
+func maskNumbers(text string, pattern *regexp.Regexp, stars string) string {
+	rest := " " + text
+	var result []byte
+	for {
+		found := pattern.FindStringSubmatchIndex(rest)
+		if found == nil {
+			break
+		}
+		end := found[len(found)-2] // where the last group starts: the end of the number
+		result = append(result, rest[:found[0]]...)
+		result = pattern.ExpandString(result, stars, rest, found)
+		rest = rest[end:]
+	}
+	if result == nil {
+		return text
+	}
+	return string(append(result, rest...)[1:])
 }
 
 // Stop sends what is left (for at most a few seconds) and ends the sending goroutine.
@@ -238,7 +320,8 @@ func run(finished chan struct{}) {
 			}
 		}
 
-		// a batch: taken from the queue only when it has been sent
+		// a batch: taken from the queue only when it has been sent. The entries are only copied under the lock
+		// and written (and masked) outside it: a goroutine that logs never waits for that work
 		limit := pipeBatchBytes
 		if udpAddr != "" {
 			limit = udpBatchBytes
@@ -247,7 +330,16 @@ func run(finished chan struct{}) {
 		size := 0
 		gate.Lock()
 		lost := dropped
-		for _, one := range waiting {
+		hide := masking
+		batch := append([]entry(nil), waiting[:min(len(waiting), batchItems)]...)
+		gate.Unlock()
+		for _, one := range batch {
+			if hide {
+				one.Text = MaskText(one.Text)
+				if one.DetailType != "binary" {
+					one.Detail = MaskText(one.Detail)
+				}
+			}
 			data, _ := json.Marshal(one)
 			if len(items) > 0 && (len(items) >= batchItems || size+len(data)+1 > limit) {
 				break
@@ -255,7 +347,6 @@ func run(finished chan struct{}) {
 			items = append(items, string(data))
 			size += len(data) + 1
 		}
-		gate.Unlock()
 
 		message := `{"type":"batch","app":` + quote(app) + `,"pid":` + pid + `,"dropped":` + strconv.FormatInt(lost, 10) +
 			`,"items":[` + strings.Join(items, ",") + `]}`
