@@ -1,0 +1,10 @@
+{
+	"main": "LogSender.fpr",
+	"title": "LogSender",
+	"paths": ["."],
+	"configurations": {
+		"Release": { "defines": ["RELEASE"], "optimization": 2, "optimize": true, "debugInfo": false, "assertions": false, "runtimePackages": false }
+	},
+	"configuration": "Release",
+	"outputDir": "../../out/sender"
+}

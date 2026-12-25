@@ -1,0 +1,38 @@
+program lumiLog;
+
+{$APPTYPE GUI}
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  Vcl.Forms,
+  Vcl.Styles,
+  LogSettings,
+  LogLang,
+  MainForm;
+{$ENDREGION}
+
+{ a viewer started with its own pipe or port, or with --new, runs beside the one there is; any other start hands
+  its files to the viewer that runs }
+function OwnViewer: Boolean;
+begin
+  Result := False;
+  for var I := 1 to ParamCount do
+  begin
+    var Param := ParamStr(I);
+    if (Param = '--new') or Param.StartsWith('--pipe=') or Param.StartsWith('--udp=') then
+      Exit(True);
+  end;
+end;
+
+begin
+  Application.Title := 'lumiLog';
+  if not OwnViewer then
+    Application.MaxInstances := 1;
+  Application.Initialize;
+  UseLanguage(Settings.Language);
+  if (Settings.ColorScheme >= 0) and (Settings.ColorScheme <= 2) then
+    Application.ColorScheme := TColorScheme(Settings.ColorScheme);
+  Application.CreateForm(TMainWindow, MainWindow);
+  Application.Run;
+end.

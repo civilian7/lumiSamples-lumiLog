@@ -1,0 +1,6 @@
+{
+	"main": "LogTests.fpr",
+	"paths": [
+		"../../src"
+	]
+}

@@ -1,0 +1,565 @@
+format 1
+
+form MainWindow: TMainWindow {
+  Width = 1200
+  Height = 760
+  Caption = "lumiLog"
+  StartPosition = spScreenCenter
+  RememberState = true
+  OnCreate = FormCreate
+  OnDestroy = FormDestroy
+  OnDropFiles = FormDropFiles
+
+  TitleBar: TTitleBar {
+    OnResize = PlaceTitleTools
+    LanguageButton: TButton {
+      Bounds = (862, 2, 34, 28)
+      TabStop = false
+      Caption = "가A"
+      Hint = "언어"
+      ShowHint = true
+      Style = "padding: 0px; border: none"
+      Variant = bvGhost
+      OnClick = LanguageClick
+    }
+    ThemeButton: TButton {
+      Bounds = (900, 2, 34, 28)
+      TabStop = false
+      Hint = "테마"
+      ShowHint = true
+      IconName = "theme-light"
+      Display = bdIcon
+      Style = "padding: 0px; border: none"
+      Variant = bvGhost
+      OnClick = ThemeClick
+    }
+  }
+  MenuBar: TMenuBar {
+    Align = alTop
+    Items = [
+      {
+        Caption = "파일(&F)"
+        Items = [
+          {
+            Action = ActOpen
+          }
+          {
+            Action = ActOpenKept
+          }
+          {
+            Action = ActSave
+          }
+          {
+            Action = ActCloseSource
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActExit
+          }
+        ]
+      }
+      {
+        Caption = "편집(&E)"
+        Items = [
+          {
+            Action = ActCopy
+            Shortcut = "Ctrl+C"
+          }
+          {
+            Action = ActSelectAll
+            Shortcut = "Ctrl+A"
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActFind
+          }
+          {
+            Action = ActFindNext
+          }
+          {
+            Action = ActFindPrevious
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActSearchWithin
+          }
+          {
+            Action = ActSearchReset
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActBookmarkNext
+          }
+          {
+            Action = ActBookmarkPrevious
+          }
+          {
+            Action = ActBookmarkClear
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActClear
+          }
+        ]
+      }
+      {
+        Caption = "보기(&V)"
+        Items = [
+          {
+            Action = ActPause
+          }
+          {
+            Action = ActAutoScroll
+          }
+          {
+            Action = ActNewestFirst
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Action = ActDetail
+          }
+          {
+            Caption = "열(&C)"
+            Items = [
+              {
+                Action = ActColumnDate
+              }
+              {
+                Action = ActColumnTime
+              }
+              {
+                Action = ActColumnLevel
+              }
+              {
+                Action = ActColumnTag
+              }
+            ]
+          }
+          {
+            Caption = "-"
+          }
+          {
+            Caption = "범위(&R)"
+            Items = [
+              {
+                Action = ActFromAll
+              }
+              {
+                Action = ActFromNow
+              }
+              {
+                Action = ActFromFive
+              }
+              {
+                Action = ActFromHour
+              }
+              {
+                Action = ActFromToday
+              }
+            ]
+          }
+          {
+            Action = ActClearFilters
+          }
+        ]
+      }
+      {
+        Caption = "받기(&R)"
+        Items = [
+          {
+            Action = ActPipe
+          }
+          {
+            Action = ActUdp
+          }
+          {
+            Action = ActUdpAny
+          }
+        ]
+      }
+      {
+        Caption = "도구(&T)"
+        Items = [
+          {
+            Action = ActOptions
+          }
+        ]
+      }
+      {
+        Caption = "도움말(&H)"
+        Items = [
+          {
+            Action = ActUsage
+          }
+          {
+            Action = ActUpdate
+          }
+          {
+            Action = ActAbout
+          }
+        ]
+      }
+    ]
+  }
+  FilterBar: TPanel {
+    Height = 40
+    Align = alTop
+    ListenButton: TSpeedButton {
+      Bounds = (8, 6, 28, 28)
+      IconName = "pause"
+      ShowHint = true
+      TabStop = false
+      AllowAllUp = true
+      GroupIndex = 1
+      OnClick = PauseExecute
+    }
+    PinButton: TSpeedButton {
+      Bounds = (38, 6, 28, 28)
+      IconName = "pin"
+      ShowHint = true
+      TabStop = false
+      AllowAllUp = true
+      GroupIndex = 2
+      OnClick = AutoScrollExecute
+    }
+    SourceLabel: TLabel {
+      Bounds = (80, 12, 50, 15)
+      Caption = "프로그램"
+    }
+    SourceCombo: TComboBox {
+      Bounds = (138, 8, 240, 24)
+      OnChange = SourceComboChange
+    }
+    LevelLabel: TLabel {
+      Bounds = (326, 12, 30, 15)
+      Caption = "레벨"
+    }
+    LevelEdit: TDropdownEdit {
+      Bounds = (362, 8, 200, 24)
+      ReadOnly = true
+    }
+    TagLabel: TLabel {
+      Bounds = (578, 12, 30, 15)
+      Caption = "태그"
+    }
+    TagEdit: TEdit {
+      Bounds = (614, 8, 110, 24)
+      OnChange = TagEditChange
+    }
+    TextLabel: TLabel {
+      Bounds = (740, 12, 30, 15)
+      Caption = "검색"
+    }
+    TextEdit: TEdit {
+      Bounds = (776, 8, 170, 24)
+      SearchIcon = true
+      OnChange = TextEditChange
+      OnKeyDown = TextEditKeyDown
+    }
+  }
+  StatusBar: TStatusBar {
+    Panels = [
+      {
+        Name = "message"
+        AutoWidth = true
+        Kind = spkMessage
+      }
+      {
+        Name = "count"
+        AutoSizeToText = true
+        PanelAlign = spaRight
+      }
+      {
+        Name = "receive"
+        AutoSizeToText = true
+        PanelAlign = spaRight
+      }
+    ]
+  }
+  DetailPanel: TPanel {
+    Height = 200
+    Align = alBottom
+    DetailBar: TToolBar {
+      Height = 32
+      ShowHint = true
+      Align = alTop
+      BottomLine = true
+      Indent = 4
+      ItemPadding = 8
+      Items = [
+        {
+          Name = "copy"
+          IconName = "edit-copy"
+          Hint = "복사"
+          ItemType = tisDropdown
+          SubItems = [
+            {
+              Caption = "전체"
+              OnClick = DetailCopyAllClick
+            }
+            {
+              Caption = "메시지"
+              OnClick = DetailCopyMessageClick
+            }
+            {
+              Caption = "상세"
+              OnClick = DetailCopyBodyClick
+            }
+          ]
+        }
+        {
+          Name = "save"
+          IconName = "file-save"
+          Hint = "저장"
+          OnClick = DetailSaveClick
+        }
+        {
+          ItemType = tisSeparator
+        }
+        {
+          Name = "wrap"
+          IconName = "wrap"
+          Hint = "줄 바꿈"
+          ItemType = tisToggle
+          OnClick = DetailWrapClick
+        }
+        {
+          Name = "raw"
+          IconName = "code"
+          Hint = "원본"
+          ItemType = tisToggle
+          OnClick = DetailRawClick
+        }
+        {
+          Name = "hex"
+          IconName = "grid"
+          Hint = "헥스"
+          ItemType = tisToggle
+          OnClick = DetailHexClick
+        }
+        {
+          ItemType = tisSpacer
+        }
+        {
+          Name = "info"
+          ItemType = tisText
+        }
+      ]
+    }
+    DetailText: TTextViewer {
+      Height = 44
+      Align = alTop
+    }
+    DetailCode: TCodeEditor {
+      Align = alClient
+      ReadOnly = true
+      Visible = false
+    }
+    DetailHex: THexViewer {
+      Align = alClient
+      Visible = false
+    }
+  }
+  DetailSplitter: TSplitter {
+    Align = alBottom
+    HotZone = 8
+    Grip = {
+      Style = sgsDots
+    }
+  }
+  Viewer: TLogViewer {
+    Align = alClient
+    NewestFirst = false
+    Visibility = {
+      ShowLevel = true
+      ShowTag = true
+    }
+    TabOrder = 0
+    OnSelectionChanged = ViewerSelectionChanged
+  }
+  Actions: TActionList {
+    ActOpen: TAction {
+      ShortCut = 16463  // Ctrl+O
+      Caption = "로그 파일 열기(&O)..."
+      OnExecute = OpenExecute
+    }
+    ActOpenKept: TAction {
+      ShortCut = 24655  // Ctrl+Shift+O
+      Caption = "이전 로그 열기(&P)..."
+      OnExecute = OpenKeptExecute
+    }
+    ActCloseSource: TAction {
+      ShortCut = 16471  // Ctrl+W
+      Caption = "고른 프로그램 닫기(&C)"
+      OnExecute = CloseSourceExecute
+    }
+    ActBookmarkNext: TAction {
+      Caption = "다음 책갈피(&B)"
+      OnExecute = BookmarkExecute
+    }
+    ActBookmarkPrevious: TAction {
+      Caption = "이전 책갈피(&K)"
+      OnExecute = BookmarkExecute
+    }
+    ActBookmarkClear: TAction {
+      Caption = "책갈피 모두 지우기(&M)"
+      OnExecute = BookmarkExecute
+    }
+    ActFromAll: TAction {
+      Caption = "전체(&A)"
+      OnExecute = FromExecute
+    }
+    ActFromNow: TAction {
+      Caption = "지금부터(&N)"
+      OnExecute = FromExecute
+    }
+    ActFromFive: TAction {
+      Caption = "5분 전부터(&5)"
+      OnExecute = FromExecute
+    }
+    ActFromHour: TAction {
+      Caption = "1시간 전부터(&H)"
+      OnExecute = FromExecute
+    }
+    ActFromToday: TAction {
+      Caption = "오늘(&T)"
+      OnExecute = FromExecute
+    }
+    ActSave: TAction {
+      ShortCut = 16467  // Ctrl+S
+      Caption = "보이는 로그 저장(&S)..."
+      OnExecute = SaveExecute
+    }
+    ActExit: TAction {
+      Caption = "끝내기(&X)"
+      OnExecute = ExitExecute
+    }
+    ActCopy: TEditAction {
+      Caption = "복사(&C)"
+      Command = ecCopy
+    }
+    ActSelectAll: TEditAction {
+      Caption = "모두 선택(&A)"
+      Command = ecSelectAll
+    }
+    ActFind: TAction {
+      ShortCut = 16454  // Ctrl+F
+      Caption = "찾기(&F)"
+      OnExecute = FindExecute
+    }
+    ActFindNext: TAction {
+      ShortCut = 114  // F3
+      Caption = "다음 찾기(&N)"
+      OnExecute = FindNextExecute
+    }
+    ActFindPrevious: TAction {
+      ShortCut = 8306  // Shift+F3
+      Caption = "이전 찾기(&V)"
+      OnExecute = FindPreviousExecute
+    }
+    ActSearchWithin: TAction {
+      ShortCut = 16466  // Ctrl+R
+      Caption = "결과 내 재검색(&R)"
+      OnExecute = SearchWithinExecute
+    }
+    ActSearchReset: TAction {
+      ShortCut = 24658  // Ctrl+Shift+R
+      Caption = "검색 조건 지우기(&E)"
+      OnExecute = SearchResetExecute
+    }
+    ActClear: TAction {
+      ShortCut = 16460  // Ctrl+L
+      Caption = "모두 지우기(&L)"
+      OnExecute = ClearExecute
+    }
+    ActPause: TAction {
+      ShortCut = 19  // Pause
+      Caption = "일시 정지(&P)"
+      OnExecute = PauseExecute
+    }
+    ActAutoScroll: TAction {
+      Caption = "자동 스크롤(&S)"
+      Checked = true
+      OnExecute = AutoScrollExecute
+    }
+    ActNewestFirst: TAction {
+      Caption = "최신 로그를 위에(&N)"
+      OnExecute = NewestFirstExecute
+    }
+    ActDetail: TAction {
+      Caption = "상세 창(&D)"
+      Checked = true
+      OnExecute = DetailExecute
+    }
+    ActColumnDate: TAction {
+      Caption = "날짜(&D)"
+      OnExecute = ColumnExecute
+    }
+    ActColumnTime: TAction {
+      Caption = "시각(&T)"
+      OnExecute = ColumnExecute
+    }
+    ActColumnLevel: TAction {
+      Caption = "레벨(&L)"
+      OnExecute = ColumnExecute
+    }
+    ActColumnTag: TAction {
+      Caption = "태그(&G)"
+      OnExecute = ColumnExecute
+    }
+    ActClearFilters: TAction {
+      ShortCut = 24652  // Ctrl+Shift+L
+      Caption = "필터 지우기(&F)"
+      OnExecute = ClearFiltersExecute
+    }
+    ActPipe: TAction {
+      Caption = "파이프로 받기(&P)"
+      OnExecute = PipeExecute
+    }
+    ActUdp: TAction {
+      Caption = "UDP로 받기(&U)"
+      OnExecute = UdpExecute
+    }
+    ActUdpAny: TAction {
+      Caption = "다른 PC에서도 받기(&A)"
+      OnExecute = UdpAnyExecute
+    }
+    ActAbout: TAction {
+      Caption = "lumiLog 정보(&A)"
+      OnExecute = AboutExecute
+    }
+    ActOptions: TAction {
+      Caption = "옵션(&O)..."
+      OnExecute = OptionsExecute
+    }
+    ActUpdate: TAction {
+      Caption = "업데이트 확인(&U)..."
+      OnExecute = UpdateExecute
+    }
+    ActUsage: TAction {
+      Caption = "명령줄 사용법(&C)"
+      OnExecute = UsageExecute
+    }
+  }
+  FilterTimer: TTimer {
+    Enabled = false
+    Interval = 250
+    OnTimer = FilterTimerTimer
+  }
+  ReceiveTimer: TTimer {
+    Interval = 100
+    OnTimer = ReceiveTimerTimer
+  }
+}

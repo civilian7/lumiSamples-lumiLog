@@ -1,0 +1,108 @@
+unit LogSettings;
+
+{ What the user chose, kept by Application.LoadSettings in %APPDATA%\lumiLog\settings.json. The window's
+  place is kept by the form itself (RememberState). The filters are not kept: a viewer that opens with yesterday's
+  filter hides what is looked for today. }
+
+interface
+
+{$REGION 'uses'}
+uses
+  System.SysUtils,
+  System.Classes,
+  System.Settings;
+{$ENDREGION}
+
+type
+  [Persistent('settings', 1)]
+  TLogSettings = class(TPersistent)
+  published
+    { the list }
+    property AutoScroll: Boolean = True;
+    property NewestFirst: Boolean;
+    property ShowDetail: Boolean = True;
+    property DetailHeight: Integer = 200;
+    { the list's columns }
+    property ShowDate: Boolean;
+    property ShowTime: Boolean = True;
+    property ShowLevel: Boolean = True;
+    property ShowTag: Boolean = True;
+    { the columns' widths as the user left them; 0: as wide as what is in them }
+    property DateWidth: Integer;
+    property TimeWidth: Integer;
+    property LevelWidth: Integer;
+    property TagWidth: Integer;
+
+    { the entries kept on the disk (about: the oldest file of them goes as a whole), the megabytes they may take,
+      and the entries of them the list holds at a time: the newest that the filters let through }
+    property MaxStored: Integer = 2000000;
+    property MaxStoredMB: Integer = 2048;
+    property MaxShown: Integer = 200000;
+
+    { what programs send is kept, a file a day for each program, and for how many days (0: for ever) }
+    property KeepReceived: Boolean = True;
+    property KeepDays: Integer = 30;
+
+    { receiving }
+    property UsePipe: Boolean = True;
+    property UseUdp: Boolean = True;
+    { other computers' too (0.0.0.0) }
+    property UdpAny: Boolean;
+    { of other computers only these: addresses or their beginnings ('192.168.0.'), with commas or spaces between;
+      '': every one }
+    property UdpAllow: string;
+    { '' and 0: the library's own (LumiLogRelay, 51515) }
+    property PipeName: string;
+    property UdpPort: Integer;
+
+    { '' as Windows, 'ko', 'en' }
+    property Language: string;
+    { 0 as Windows, 1 light, 2 dark }
+    property ColorScheme: Integer;
+    { a new version is looked for at the start and every hour }
+    property CheckUpdates: Boolean = True;
+  end;
+
+{ never nil: made at the first call, with what was saved }
+function Settings: TLogSettings;
+procedure SaveSettings;
+
+implementation
+
+{$REGION 'uses'}
+uses
+  Vcl.Forms;
+{$ENDREGION}
+
+var
+  GSettings: TLogSettings;
+
+function Settings: TLogSettings;
+begin
+  if GSettings = nil then
+  begin
+    GSettings := TLogSettings.Create;
+    try
+      Application.LoadSettings(GSettings);
+    except
+      { a file that cannot be read: the defaults }
+    end;
+  end;
+  Result := GSettings;
+end;
+
+procedure SaveSettings;
+begin
+  if GSettings = nil then
+    Exit;
+  try
+    Application.SaveSettings(GSettings);
+  except
+    { not saved this time (the file held by another viewer): the choice lasts for this run }
+  end;
+end;
+
+finalization
+  GSettings.Free;
+
+end.

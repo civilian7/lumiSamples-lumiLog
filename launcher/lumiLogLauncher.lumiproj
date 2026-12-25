@@ -1,0 +1,14 @@
+{
+  "paths": [
+    "../../lumi/tools/launcher/src"
+  ],
+  "main": "lumiLogLauncher.fpr",
+  "title": "lumiLog",
+  "appType": "gui",
+  "optimize": true,
+  "optimization": 2,
+  "stripSymbols": true,
+  "runtimePackages": false,
+  "outputDir": "../out/launcher",
+  "icon": "../src/lumiLog.ico"
+}

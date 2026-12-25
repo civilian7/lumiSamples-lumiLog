@@ -1,0 +1,24 @@
+{
+	"main": "src/lumiLog.fpr",
+	"title": "lumiLog",
+	"versionInfo": { "version": "0.1.0" },
+	"paths": [
+		"src",
+		"../lumi/tools/launcher/src"
+	],
+	"configurations": {
+		"Debug": { "defines": ["DEBUG"], "optimization": 0, "optimize": false, "debugInfo": true, "assertions": true, "runtimePackages": false },
+		"Release": { "defines": ["RELEASE"], "optimization": 2, "optimize": true, "debugInfo": true, "assertions": false, "runtimePackages": false }
+	},
+	"configuration": "Release",
+	"outputDir": "bin",
+	"icon": "src/lumiLog.ico",
+	"resources": [
+		{ "file": "../lumi/source/vcl/TextEditor/Highlighters/JSON.json", "name": "SYNTAX_JSON" },
+		{ "file": "../lumi/source/vcl/TextEditor/Highlighters/XML.json", "name": "SYNTAX_XML" },
+		{ "file": "../lumi/source/vcl/TextEditor/Highlighters/HTML with Scripts.json", "name": "SYNTAX_HTML" },
+		{ "file": "../lumi/source/vcl/TextEditor/Highlighters/SQL - Standard.json", "name": "SYNTAX_SQL" },
+		{ "file": "../lumi/source/vcl/TextEditor/Highlighters/YAML.json", "name": "SYNTAX_YAML" },
+		{ "file": "../lumi/source/vcl/TextEditor/Highlighters/Text.json", "name": "SYNTAX_TEXT" }
+	]
+}

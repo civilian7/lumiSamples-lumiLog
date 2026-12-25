@@ -1,0 +1,16 @@
+program LogTests;
+
+{ The viewer's parts that have no window: the search expressions, a log file's lines, the store on the disk, the
+  kept logs' lines and names, and the addresses UDP is taken from. }
+
+{$APPTYPE CONSOLE}
+
+{$REGION 'uses'}
+uses
+  LumiTests,
+  ViewerTests;
+{$ENDREGION}
+
+begin
+  RunTests;
+end.

@@ -1,0 +1,16 @@
+program lumiLogLauncher;
+
+{$APPTYPE GUI}
+
+uses
+  Launcher;
+
+begin
+  var Settings: TLauncherSettings;
+  Settings.Title := 'lumiLog';
+  Settings.ExeName := 'lumiLog.exe';
+  Settings.Repository := 'civilian7/lumiSamples-lumiLog';
+  Settings.TagPrefix := 'v';
+  Settings.AssetPrefix := 'lumiLog';
+  RunLauncher(Settings);
+end.

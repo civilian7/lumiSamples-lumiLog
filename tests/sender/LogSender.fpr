@@ -1,0 +1,118 @@
+program LogSender;
+
+{ Sends log entries to the viewer, to try it: LogSender [count] [pipe://name | udp://host:port] [log folder]
+  Prints what the logging calls cost the sending thread. }
+
+{$APPTYPE CONSOLE}
+
+uses
+  System.SysUtils,
+  System.Diagnostics,
+  System.Json,
+  System.JsonMapper,
+  System.Log,
+  System.Log.Relay;
+
+type
+  TOrderLine = record
+    Sku: string;
+    Quantity: Integer;
+    Price: Double;
+  end;
+
+  TOrder = record
+    Id: Integer;
+    Customer: string;
+    Ordered: TDateTime;
+    Paid: Boolean;
+    Lines: TArray<TOrderLine>;
+  end;
+
+  TSession = class
+    User: string;
+    Level: TLogLevel;
+    Retries: Integer;
+  end;
+
+const
+  Tags: array[0..3] of string = ('http', 'db', 'ui', '');
+
+begin
+  var Count := 1000;
+  var Options := TLogRelayOptions.Default;
+  var Folder := '';
+  if ParamCount >= 1 then
+    Count := StrToIntDef(ParamStr(1), Count);
+  if ParamCount >= 2 then
+    TLogRelayOptions.TryParse(ParamStr(2), Options);
+  if ParamCount >= 3 then
+    Folder := ParamStr(3);
+
+  TLogRelay.Install('LogSender', Options);
+  if Folder <> '' then
+    TLog.Instance.LogDir := Folder;
+
+  var Watch := TStopwatch.StartNew;
+  for var I := 1 to Count do
+  begin
+    var Level := TLogLevel(I mod 6);
+    if I mod 50 = 0 then
+      TLog.Instance.LogDetail(Format('request %d', [I]), Format('{"id":%d,"path":"/orders","items":[1,2,3]}', [I]),
+        Level, 'http', 'json')
+    else if I mod 40 = 0 then
+      TLog.Instance.Log(Format('{"event":"order","id":%d,"items":[{"sku":"A1","qty":2}],"ok":true}', [I]), Level, 'json')
+    else if I mod 30 = 0 then
+      TLog.Instance.Log(Format('response %d: {"status":200,"body":{"name":"홍길동"}}', [I]), Level, 'http')
+    else if I mod 35 = 0 then
+      TLog.Instance.Log('raw ' + #1#2#3#27 + 'bytes ' + IntToStr(I) + #0#255, Level, 'bin')
+    else if I mod 45 = 0 then
+      TLog.Instance.LogDetail('query ' + IntToStr(I), 'select id, name from customers where id = 42 order by name', Level, 'db', 'sql')
+    else if I mod 55 = 0 then
+    begin
+      { a record as it is: its fields, by RTTI, as the detail }
+      var Order: TOrder;
+      Order.Id := I;
+      Order.Customer := '홍길동';
+      Order.Ordered := Now;
+      Order.Paid := Odd(I);
+      SetLength(Order.Lines, 2);
+      Order.Lines[0].Sku := 'A-100';
+      Order.Lines[0].Quantity := 2;
+      Order.Lines[0].Price := 12.5;
+      Order.Lines[1].Sku := 'B-200';
+      Order.Lines[1].Quantity := 1;
+      Order.Lines[1].Price := 99;
+      TLog.Instance.LogDetail('record ' + IntToStr(I), TJsonMapper.ToJsonString<TOrder>(Order), Level, 'obj', 'json');
+    end
+    else if I mod 65 = 0 then
+    begin
+      { an object }
+      var Session := TSession.Create;
+      try
+        Session.User := 'admin';
+        Session.Level := Level;
+        Session.Retries := I;
+        var Json := TJsonMapper.ObjectToJson(Session);
+        try
+          TLog.Instance.LogDetail('object ' + IntToStr(I), Json.ToJSON(True), Level, 'obj', 'json');
+        finally
+          Json.Free;
+        end;
+      finally
+        Session.Free;
+      end;
+    end
+    else if I mod 75 = 0 then
+      TLog.Instance.LogBytes(Format('packet %d', [I]), TEncoding.UTF8.GetBytes('lumiLog binary detail ' + IntToStr(I)),
+        Level, 'net')
+    else
+      TLog.Instance.Log(Format('한글 메시지 %d: the quick brown fox', [I]), Level, Tags[I mod 4]);
+  end;
+  Watch.Stop;
+  Writeln(Format('%d entries logged in %d ms (%.2f us each)', [Count, Watch.ElapsedMilliseconds,
+    Watch.Elapsed.TotalMilliseconds * 1000 / Count]));
+
+  { the relay's thread sends what is queued }
+  Sleep(1500);
+  TLogRelay.Uninstall;
+end.

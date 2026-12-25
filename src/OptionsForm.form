@@ -1,0 +1,125 @@
+format 1
+
+form OptionsWindow: TOptionsWindow {
+  Caption = "옵션"
+  Width = 560
+  Height = 452
+  BorderStyle = bsDialog
+  StartPosition = spScreenCenter
+
+  LanguageLabel: TLabel {
+    Bounds = (20, 24, 170, 15)
+    Caption = "언어"
+  }
+  LanguageCombo: TComboBox {
+    Bounds = (200, 20, 200, 24)
+    ReadOnly = true
+    Items = """
+      Windows 설정에 따름
+      한국어
+      English
+      """
+    TabOrder = 0
+  }
+  UpdateCheck: TCheckBox {
+    Bounds = (200, 348, 320, 24)
+    Caption = "새 버전 자동 확인"
+    TabOrder = 12
+  }
+  PipeLabel: TLabel {
+    Bounds = (20, 60, 170, 15)
+    Caption = "파이프 이름"
+  }
+  PipeEdit: TEdit {
+    Bounds = (200, 56, 200, 24)
+    TabOrder = 1
+  }
+  PortLabel: TLabel {
+    Bounds = (20, 92, 170, 15)
+    Caption = "UDP 포트"
+  }
+  PortEdit: TSpinEdit {
+    Bounds = (200, 88, 100, 24)
+    Min = 1
+    Max = 65535
+    TabOrder = 2
+  }
+  AnyCheck: TCheckBox {
+    Bounds = (200, 120, 320, 24)
+    Caption = "다른 PC에서도 받기"
+    TabOrder = 3
+  }
+  AllowLabel: TLabel {
+    Bounds = (20, 152, 170, 15)
+    Caption = "받을 PC의 주소"
+  }
+  AllowEdit: TEdit {
+    Bounds = (200, 148, 320, 24)
+    TabOrder = 4
+  }
+  KeepCheck: TCheckBox {
+    Bounds = (200, 188, 320, 24)
+    Caption = "받은 로그를 파일로 보관"
+    TabOrder = 5
+  }
+  KeepDaysLabel: TLabel {
+    Bounds = (20, 220, 170, 15)
+    Caption = "보관 기간(일)"
+  }
+  KeepDaysEdit: TSpinEdit {
+    Bounds = (200, 216, 100, 24)
+    Max = 3650
+    TabOrder = 6
+  }
+  StoredLabel: TLabel {
+    Bounds = (20, 260, 170, 15)
+    Caption = "보관할 로그(건)"
+  }
+  StoredEdit: TSpinEdit {
+    Bounds = (200, 256, 140, 24)
+    Min = 1000
+    Max = 100000000
+    TabOrder = 7
+  }
+  StoredMBLabel: TLabel {
+    Bounds = (20, 292, 170, 15)
+    Caption = "보관 용량(MB)"
+  }
+  StoredMBEdit: TSpinEdit {
+    Bounds = (200, 288, 140, 24)
+    Min = 32
+    Max = 1048576
+    TabOrder = 8
+  }
+  ShownLabel: TLabel {
+    Bounds = (20, 324, 170, 15)
+    Caption = "목록에 올릴 로그(건)"
+  }
+  ShownEdit: TSpinEdit {
+    Bounds = (200, 320, 140, 24)
+    Min = 1000
+    Max = 5000000
+    TabOrder = 9
+  }
+  Footer: TPanel {
+    Bounds = (0, 0, 560, 52)
+    Align = alBottom
+    OkButton: TButton {
+      Bounds = (340, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "확인"
+      Variant = bvPrimary
+      Default = true
+      ModalResult = 1
+      TabOrder = 10
+    }
+    CancelButton: TButton {
+      Bounds = (444, 10, 96, 30)
+      Anchors = [akTop, akRight]
+      Caption = "취소"
+      Cancel = true
+      ModalResult = 2
+      TabOrder = 11
+    }
+  }
+}
