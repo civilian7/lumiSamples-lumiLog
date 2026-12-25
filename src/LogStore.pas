@@ -83,6 +83,7 @@ type
     FDetailTypes: TNameTable;
     FMaxEntries: Integer;
     FMaxBytes: Int64;
+    FLevelCounts: array[TLogLevel] of Integer;
     procedure AddSegment;
     procedure DropOldest;
     procedure Append(const ABytes: TBytes);
@@ -101,6 +102,8 @@ type
     procedure Flush;
     procedure Clear;
     function Has(AEntry: Int64): Boolean;
+    { the entries of a level there are now }
+    function LevelCount(ALevel: TLogLevel): Integer;
     function Head(AEntry: Int64): TStoredHead;
     function Text(AEntry: Int64): string;
     function Detail(AEntry: Int64): string;
@@ -260,6 +263,8 @@ end;
 procedure TLogStore.DropOldest;
 begin
   var Gone := Integer(FSegments[1].FirstEntry - FFirst);
+  for var I := 0 to Gone - 1 do
+    Dec(FLevelCounts[FHeads[I].Level]);
   FHeads.DeleteRange(0, Gone);
   Inc(FFirst, Gone);
   FSegments.Delete(0);
@@ -306,6 +311,7 @@ begin
   Append(TextBytes);
   Append(DetailBytes);
   FHeads.Add(Added);
+  Inc(FLevelCounts[AEntry.Level]);
   Result := FFirst + FHeads.Count - 1;
 
   if FWaitingCount >= WaitingBytes then
@@ -333,8 +339,15 @@ begin
   Inc(FFirst, FHeads.Count);
   FHeads.Clear;
   FSegments.Clear;
+  for var Level := Low(TLogLevel) to High(TLogLevel) do
+    FLevelCounts[Level] := 0;
   FWaitingCount := 0;
   FChunkCount := 0;
+end;
+
+function TLogStore.LevelCount(ALevel: TLogLevel): Integer;
+begin
+  Result := FLevelCounts[ALevel];
 end;
 
 function TLogStore.GetCount: Integer;

@@ -18,6 +18,7 @@ uses
   Vcl.Samples.Spin,
   Vcl.Panel,
   Vcl.PageControl,
+  LogSettings,
   Vcl.Buttons;
 {$ENDREGION}
 
@@ -71,11 +72,29 @@ type
     StoredEdit: TSpinEdit;
     StoredMBLabel: TLabel;
     StoredMBEdit: TSpinEdit;
+    AlertLabel: TLabel;
+    AlertCombo: TComboBox;
+    SoundCheck: TCheckBox;
+    HighlightPage: TPageTabSheet;
+    HighlightEdit1: TEdit;
+    HighlightCombo1: TComboBox;
+    HighlightEdit2: TEdit;
+    HighlightCombo2: TComboBox;
+    HighlightEdit3: TEdit;
+    HighlightCombo3: TComboBox;
+    HighlightEdit4: TEdit;
+    HighlightCombo4: TComboBox;
+    HighlightEdit5: TEdit;
+    HighlightCombo5: TComboBox;
+    HighlightEdit6: TEdit;
+    HighlightCombo6: TComboBox;
     Footer: TPanel;
+    DefaultsButton: TButton;
     OkButton: TButton;
     CancelButton: TButton;
+    procedure DefaultsClick(Sender: TObject);
   private
-    procedure ReadSettings;
+    procedure ReadSettings(AKept: TLogSettings);
     procedure WriteSettings;
   end;
 
@@ -87,9 +106,9 @@ implementation
 {$REGION 'uses'}
 uses
   System.UITypes,
+  System.Math,
   System.Log.Relay,
-  LogLang,
-  LogSettings;
+  LogLang;
 {$ENDREGION}
 
 {$R *.form}
@@ -99,6 +118,8 @@ const
   { in the order of the boxes' items; the first is the one used when nothing is chosen }
   TimeFormats: array[0..2] of string = ('hh:nn:ss.zzz', 'hh:nn:ss', 'hh:nn');
   DateFormats: array[0..2] of string = ('yyyy-mm-dd', 'mm-dd', 'yy.mm.dd');
+  HighlightRows = 6;
+  HighlightColours = 6;
   { 0: the list's own size }
   FontSizes: array[0..8] of Integer = (0, 8, 9, 10, 11, 12, 14, 16, 18);
 
@@ -107,7 +128,7 @@ begin
   var Window := TOptionsWindow.Create(AOwner);
   try
     TranslateForm(Window);
-    Window.ReadSettings;
+    Window.ReadSettings(Settings);
     Result := Window.ShowModal = mrOk;
     if Result then
     begin
@@ -128,12 +149,38 @@ begin
       Exit(I);
 end;
 
-procedure TOptionsWindow.ReadSettings;
+{ every box as the program has it when nothing was ever chosen; kept only with OK }
+procedure TOptionsWindow.DefaultsClick(Sender: TObject);
 begin
-  var Kept := Settings;
+  var Fresh := TLogSettings.Create;
+  try
+    ReadSettings(Fresh);
+  finally
+    Fresh.Free;
+  end;
+end;
+
+procedure TOptionsWindow.ReadSettings(AKept: TLogSettings);
+begin
+  var Kept := AKept;
   LanguageCombo.ItemIndex := PlaceOf(Kept.Language, Languages);
   ThemeCombo.ItemIndex := if (Kept.ColorScheme >= 0) and (Kept.ColorScheme <= 2) then Kept.ColorScheme else 0;
   UpdateCheck.Checked := Kept.CheckUpdates;
+  AlertCombo.ItemIndex := if (Kept.AlertLevel >= 0) and (Kept.AlertLevel <= 2) then Kept.AlertLevel else 0;
+  SoundCheck.Checked := Kept.AlertSound;
+
+  { the marks: a line for each row, the colour's number and the text }
+  var Marks := Kept.Highlights.Split([#10]);
+  for var I := 1 to HighlightRows do
+  begin
+    var Parts: TArray<string> := nil;
+    if I <= Length(Marks) then
+      Parts := Marks[I - 1].Split([#9]);
+    var Colour := if Length(Parts) = 2 then StrToIntDef(Parts[0], 1) else 1;
+    (FindComponent('HighlightEdit' + IntToStr(I)) as TEdit).Text := if Length(Parts) = 2 then Parts[1] else '';
+    (FindComponent('HighlightCombo' + IntToStr(I)) as TComboBox).ItemIndex :=
+      if (Colour >= 1) and (Colour <= HighlightColours) then Colour - 1 else 0;
+  end;
 
   AutoScrollCheck.Checked := Kept.AutoScroll;
   NewestCheck.Checked := Kept.NewestFirst;
@@ -177,6 +224,19 @@ begin
   if ThemeCombo.ItemIndex >= 0 then
     Kept.ColorScheme := ThemeCombo.ItemIndex;
   Kept.CheckUpdates := UpdateCheck.Checked;
+  if AlertCombo.ItemIndex >= 0 then
+    Kept.AlertLevel := AlertCombo.ItemIndex;
+  Kept.AlertSound := SoundCheck.Checked;
+
+  var Marks := '';
+  for var I := 1 to HighlightRows do
+  begin
+    var Typed := Trim((FindComponent('HighlightEdit' + IntToStr(I)) as TEdit).Text);
+    var Colour := (FindComponent('HighlightCombo' + IntToStr(I)) as TComboBox).ItemIndex + 1;
+    if Typed <> '' then
+      Marks := Marks + (if Marks = '' then '' else #10) + IntToStr(Max(Colour, 1)) + #9 + Typed;
+  end;
+  Kept.Highlights := Marks;
 
   Kept.AutoScroll := AutoScrollCheck.Checked;
   Kept.NewestFirst := NewestCheck.Checked;

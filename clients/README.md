@@ -45,7 +45,7 @@ LumiLog.Stop();                               // 끝낼 때: 남은 것을 보�
 
 | 메서드 | 하는 일 |
 |---|---|
-| `Start(appName)` | 보내는 스레드를 시작합니다. 뷰어의 "프로그램" 목록에 `appName (pid)`로 나옵니다 |
+| `Start(appName)` | 보내는 스레드를 시작합니다. 뷰어의 출처 열과 출처 목록에 `appName (pid)`로 나옵니다 |
 | `Stop()` | 큐에 남은 것을 보내고 스레드를 끝냅니다 |
 | `Info` `Warn` `Fail(tag, text)` | INFO, WARN, ERROR 레벨로 남깁니다 |
 | `Log(level, tag, text, detail, detailType)` | 레벨과 상세 내용을 정해 남깁니다. `detail`과 `detailType`은 생략할 수 있습니다 |

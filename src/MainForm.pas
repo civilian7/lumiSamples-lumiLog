@@ -49,6 +49,7 @@ uses
   LogArchive,
   LogQuery,
   LogView,
+  LogPresets,
   LogDetail,
   LogLang,
   LogSettings;
@@ -119,6 +120,7 @@ type
     ActUdpAny: TAction;
     ActAbout: TAction;
     ActOptions: TAction;
+    ActPresets: TAction;
     ActUsage: TAction;
     ActHelp: TAction;
     ActUpdate: TAction;
@@ -166,6 +168,7 @@ type
     procedure UdpAnyExecute(Sender: TObject);
     procedure AboutExecute(Sender: TObject);
     procedure OptionsExecute(Sender: TObject);
+    procedure PresetsExecute(Sender: TObject);
     procedure UsageExecute(Sender: TObject);
     procedure HelpExecute(Sender: TObject);
     procedure UpdateExecute(Sender: TObject);
@@ -218,6 +221,16 @@ type
     FDetailWrap: Boolean;
     FDetailRaw: Boolean;
     FDetailHex: Boolean;
+    { how long after the entry before it in the list the entry shown came; '' the first }
+    FDetailSpan: string;
+    { when the last alert sounded (GetTickCount64) }
+    FAlertSounded: UInt64;
+    procedure Alert;
+    procedure ApplyHighlights;
+    procedure StatusPanelClick(Sender: TObject; APanelIndex: Integer);
+    function PresetChoice(APlace: Integer; ARemove: Boolean): TMenuClickEvent;
+    procedure KeepPreset(Sender: TObject);
+    procedure ApplyPreset(const APreset: TFilterPreset);
     procedure DetailParts(out AMessage, ABody, ASyntax: string; out ABytes: TBytes);
     function DetailHead: string;
     function DetailBodyText: string;
@@ -283,6 +296,7 @@ uses
   Vcl.Clipbrd,
   Vcl.Dialogs,
   Vcl.Styles,
+  Vcl.InputDialog,
   OptionsForm,
   KeptForm;
 {$ENDREGION}
@@ -290,7 +304,7 @@ uses
 {$R *.form}
 
 const
-  AppVersion = '1.1.2';
+  AppVersion = '1.2.0';
   SpoolFolder = 'spool';
   DateFormat = 'yyyy-mm-dd';
   TimeFormat = 'hh:nn:ss.zzz';
@@ -337,6 +351,20 @@ const
   HeadLineHeight = 18;
   HeadPadding = 8;
   SNotFound = '찾을 수 없습니다: %s';
+  SErrors = '오류 %d';
+  SWarnings = '경고 %d';
+  SSelected = '%d줄 선택  ·  간격 %s';
+  SPresetKeep = '현재 필터 저장...';
+  SPresetRemove = '삭제: %s';
+  SPresetName = '이름';
+  SPresetCaption = '필터 저장';
+  { a sound for an alert no sooner than this after the last }
+  AlertSoundMilliseconds = 3000;
+  { the colours of the marks, in the order of the options' boxes; read in a light theme and a dark one }
+  MarkColours: array[1..6] of TColor = ($4D48E5, $0C59E8, $449E2F, $F6823B, $E05F9C, $B0A50C);
+  { a regular expression searched for: as the words found are, black on yellow }
+  FoundGround = TColor($66E0FF);
+  FoundLetters = TColor($000000);
   SSearchSteps = '결과 내 검색: ';
   SStepMark = '  ›  ';
 
@@ -396,8 +424,10 @@ begin
 
   { the control listens to this program's own log by default: only what is received is shown here }
   Viewer.UnsubscribeFromLog;
-  { the only rule is the text searched for (ShowSearchTerms): no other rule may take its place in a line }
+  { the rules are the user's marks and the regular expressions searched for (ApplyHighlights): none of the
+    control's own }
   Viewer.HighlightRules.Clear;
+  StatusBar.OnPanelClick := StatusPanelClick;
   { the detail's body is only read: no caret in it }
   DetailCode.Caret.Visible := False;
   SourceCombo.Items.Add(Tr(SAllSources));
@@ -454,6 +484,7 @@ begin
   FShownLetters := if (Kept.ShownLetters >= 50) and (Kept.ShownLetters <= 10000) then Kept.ShownLetters else 400;
   FDetailWrap := Kept.DetailWrap;
   FDetailRaw := Kept.DetailRaw;
+  ApplyHighlights;
   Viewer.AutoScroll := Kept.AutoScroll;
   ActAutoScroll.Checked := Kept.AutoScroll;
   ShowButtons;
@@ -682,6 +713,10 @@ begin
   if AEntries = nil then
     Exit;
 
+  var AlertFrom := if not AKeep then llFatal else if Settings.AlertLevel = 1 then llError
+    else if Settings.AlertLevel = 2 then llWarning else llFatal;
+  var Alerting := AKeep and (Settings.AlertLevel in [1, 2]);
+  var Alerted := False;
   Viewer.BeginUpdate;
   try
     for var I := 0 to High(AEntries) do
@@ -697,7 +732,9 @@ begin
         Received.Entry.Level := llWarning;
         Received.Entry.Tag := SLostTag;
         Received.Entry.Text := Format(Tr(SLost), [Received.Count]);
-      end;
+      end
+      else if Alerting and (Received.Entry.Level >= AlertFrom) then
+        Alerted := True;
 
       if AKeep and (FArchive <> nil) then
         FArchive.Add(Received.Source, Received.Entry);
@@ -711,6 +748,9 @@ begin
   finally
     Viewer.EndUpdate;
   end;
+
+  if Alerted then
+    Alert;
 
   { to the disk, and the oldest out when there are too many: those leave the list too }
   FStore.Flush;
@@ -731,6 +771,28 @@ begin
       { a disk that is full or gone: shown all the same, kept no more }
       FreeAndNil(FArchive);
     end;
+end;
+
+{ an entry the options ask to be told of came in: the taskbar's button flashes until the window is brought to the
+  front. Nothing when it is in front already }
+procedure TMainWindow.Alert;
+const
+  FlashTray = 2;
+  FlashUntilFront = 12;
+begin
+  if GetForegroundWindow = Handle then
+    Exit;
+
+  var Flash := Default(TFlashWInfo);
+  Flash.cbSize := SizeOf(Flash);
+  Flash.hwnd := Handle;
+  Flash.dwFlags := FlashTray or FlashUntilFront;
+  FlashWindowEx(Flash);
+  if Settings.AlertSound and (GetTickCount64 - FAlertSounded >= AlertSoundMilliseconds) then
+  begin
+    FAlertSounded := GetTickCount64;
+    MessageBeep(MB_ICONHAND);
+  end;
 end;
 
 procedure TMainWindow.FillViewer;
@@ -1015,6 +1077,40 @@ begin
   for var Step in FView.Steps do
     Terms := Terms + Step.Terms;
   Viewer.SearchTerms := Terms;
+  ApplyHighlights;
+end;
+
+{ the list's rules: the regular expressions searched for, then the marks of the options (a line's place is the
+  first rule's that finds it) }
+procedure TMainWindow.ApplyHighlights;
+begin
+  var Rules := Viewer.HighlightRules;
+  Rules.BeginUpdate;
+  try
+    Rules.Clear;
+    var Patterns := FView.Search.Patterns;
+    for var Step in FView.Steps do
+      Patterns := Patterns + Step.Patterns;
+    for var Pattern in Patterns do
+    begin
+      var Rule := Rules.Add('(?i)' + Pattern, FoundLetters);
+      Rule.BgColor := FoundGround;
+    end;
+
+    for var Line in Settings.Highlights.Split([#10]) do
+    begin
+      var Parts := Line.Split([#9]);
+      if Length(Parts) <> 2 then
+        Continue;
+      var Colour := StrToIntDef(Parts[0], 1);
+      var Pattern := MarkPattern(Parts[1]);
+      if (Pattern <> '') and (Colour >= Low(MarkColours)) and (Colour <= High(MarkColours)) then
+        Rules.Add(Pattern, MarkColours[Colour], True);
+    end;
+  finally
+    Rules.EndUpdate;
+  end;
+  Viewer.SyntaxHighlight := Rules.Count > 0;
 end;
 
 { the next line of those shown that has what is searched for: the search typed, or else the one fixed last }
@@ -1075,6 +1171,15 @@ end;
 procedure TMainWindow.ViewerSelectionChanged(Sender: TObject);
 begin
   ShowDetail;
+
+  { several lines chosen: how many, and the time from the first of them to the last }
+  var First := StoredAt(Min(Viewer.SelectedStart, Viewer.SelectedEnd));
+  var Last := StoredAt(Max(Viewer.SelectedStart, Viewer.SelectedEnd));
+  if (Viewer.SelectedStart <> Viewer.SelectedEnd) and FStore.Has(First) and FStore.Has(Last) then
+    StatusBar.Panels.Find('message').Text := Format(Tr(SSelected), [Abs(Viewer.SelectedEnd - Viewer.SelectedStart) + 1,
+      SpanText(FStore.Head(Last).Timestamp - FStore.Head(First).Timestamp)])
+  else
+    ShowSearchSteps;
 end;
 
 function ResourceText(const AResource: string): string;
@@ -1134,8 +1239,15 @@ begin
   FDetailShown := (Selected >= 0) and (Selected < Viewer.FilteredCount);
   var Stored := if FDetailShown then StoredAt(Selected) else -1;
   FDetailShown := FStore.Has(Stored);
+  FDetailSpan := '';
   if FDetailShown then
+  begin
     FDetailEntry := StoredEntry(Stored);
+    { the entry before it among those shown: the older neighbour, whichever way the list runs }
+    var Place := if Viewer.NewestFirst then FView.Count - 1 - Selected else Selected;
+    if (Place > 0) and (Place < FView.Count) and FStore.Has(FView[Place - 1]) then
+      FDetailSpan := '+' + SpanText(FDetailEntry.Timestamp - FStore.Head(FView[Place - 1]).Timestamp);
+  end;
   ShowDetailEntry;
 end;
 
@@ -1153,6 +1265,8 @@ end;
 function TMainWindow.DetailHead: string;
 begin
   Result := FormatDateTime('yyyy-mm-dd hh:nn:ss.zzz', FDetailEntry.Timestamp) + '  ' + FDetailEntry.Level.ToString;
+  if FDetailEntry.Source <> '' then
+    Result := Result + '  ' + FDetailEntry.Source;
   if FDetailEntry.Tag <> '' then
     Result := Result + '  [' + FDetailEntry.Tag + ']';
 end;
@@ -1192,6 +1306,8 @@ begin
   DetailParts(Message, Body, Syntax, Bytes);
 
   var Head := DetailHead;
+  if FDetailSpan <> '' then
+    Head := Head + '  ' + FDetailSpan;
   if Message <> '' then
     Head := Head + #13#10 + Message;
   DetailText.Text := Head;
@@ -1309,13 +1425,135 @@ begin
   if FPaused then
     Count := Tr(SPaused) + '  ·  ' + Count;
 
+  var Errors := Format(Tr(SErrors), [FStore.LevelCount(llError) + FStore.LevelCount(llFatal)]);
+  var Warnings := Format(Tr(SWarnings), [FStore.LevelCount(llWarning)]);
+
   { set only when changed: the timer comes here ten times a second }
-  var Status := Receive + #9 + Count;
+  var Status := Receive + #9 + Count + #9 + Errors + #9 + Warnings;
   if Status = FStatusShown then
     Exit;
   FStatusShown := Status;
+  StatusBar.Panels.Find('errors').Text := Errors;
+  StatusBar.Panels.Find('warnings').Text := Warnings;
   StatusBar.Panels.Find('receive').Text := Receive;
   StatusBar.Panels.Find('count').Text := Count;
+end;
+
+{ the errors' count or the warnings' pressed: those levels only (a warning and worse), and all again at the
+  next press }
+procedure TMainWindow.StatusPanelClick(Sender: TObject; APanelIndex: Integer);
+begin
+  var Wanted: TLogLevels;
+  if APanelIndex = StatusBar.Panels.Find('errors').Index then
+    Wanted := [llError, llFatal]
+  else if APanelIndex = StatusBar.Panels.Find('warnings').Index then
+    Wanted := [llWarning, llError, llFatal]
+  else
+    Exit;
+
+  Viewer.Filter.Levels := if Viewer.Filter.Levels = Wanted then AllLogLevels else Wanted;
+end;
+
+{ ---- the filters kept under names ---- }
+
+function TMainWindow.PresetChoice(APlace: Integer; ARemove: Boolean): TMenuClickEvent;
+begin
+  var Place := APlace;
+  var Remove := ARemove;
+  Result := procedure(Sender: TObject)
+    begin
+      var Presets := ReadPresets(Settings.Presets);
+      if Place > High(Presets) then
+        Exit;
+      if Remove then
+      begin
+        Delete(Presets, Place, 1);
+        Settings.Presets := WritePresets(Presets);
+        SaveSettings;
+      end
+      else
+        ApplyPreset(Presets[Place]);
+    end;
+end;
+
+procedure TMainWindow.PresetsExecute(Sender: TObject);
+begin
+  if FTitleMenu = nil then
+    FTitleMenu := TPopupMenu.Create(Self);
+  FTitleMenu.Items.Clear;
+  var Presets := ReadPresets(Settings.Presets);
+  for var I := 0 to High(Presets) do
+    FTitleMenu.AddItem(Presets[I].Name, PresetChoice(I, False));
+  if Presets <> nil then
+    FTitleMenu.AddItem('-');
+  FTitleMenu.AddItem(Tr(SPresetKeep), procedure(Sender: TObject) begin KeepPreset(Sender) end);
+  if Presets <> nil then
+    FTitleMenu.AddItem('-');
+  for var I := 0 to High(Presets) do
+    FTitleMenu.AddItem(Format(Tr(SPresetRemove), [Presets[I].Name]), PresetChoice(I, True));
+
+  var Place: TPoint;
+  GetCursorPos(Place);
+  FTitleMenu.Popup(Place.X, Place.Y);
+end;
+
+{ the choices as they are now, under a name; one of that name already is replaced }
+procedure TMainWindow.KeepPreset(Sender: TObject);
+begin
+  var Name := '';
+  if not InputQuery(Tr(SPresetCaption), Tr(SPresetName), Name) or (Trim(Name) = '') then
+    Exit;
+
+  var Preset: TFilterPreset;
+  Preset.Name := Trim(Name);
+  Preset.Levels := FView.Levels;
+  Preset.Source := if SourceCombo.ItemIndex <= 0 then '' else FSources[SourceCombo.ItemIndex - 1];
+  Preset.Search := Trim(TextEdit.Text);
+  Preset.Steps := Copy(FSearchStepTexts);
+  Preset.HiddenTags := Viewer.Filter.ExcludedTags.ToStringArray;
+  Preset.HiddenSources := Viewer.Filter.ExcludedSources.ToStringArray;
+
+  var Presets := ReadPresets(Settings.Presets);
+  var Place := Length(Presets);
+  for var I := 0 to High(Presets) do
+    if SameText(Presets[I].Name, Preset.Name) then
+      Place := I;
+  if Place = Length(Presets) then
+    SetLength(Presets, Place + 1);
+  Presets[Place] := Preset;
+  Settings.Presets := WritePresets(Presets);
+  SaveSettings;
+end;
+
+procedure TMainWindow.ApplyPreset(const APreset: TFilterPreset);
+begin
+  var Names := TStringList.Create;
+  try
+    for var Name in APreset.HiddenTags do
+      Names.Add(Name);
+    Viewer.Filter.ExcludedTags := Names;
+    Names.Clear;
+    for var Name in APreset.HiddenSources do
+      Names.Add(Name);
+    Viewer.Filter.ExcludedSources := Names;
+  finally
+    Names.Free;
+  end;
+
+  var Steps: TArray<TLogQuery> := nil;
+  for var Step in APreset.Steps do
+    Steps := Steps + [TLogQuery.Parse(Step)];
+  FView.Steps := Steps;
+  FSearchStepTexts := Copy(APreset.Steps);
+  { a program that is not here now: all of them }
+  SourceCombo.ItemIndex := Max(FSources.IndexOf(APreset.Source) + 1, 0);
+  TextEdit.Text := APreset.Search;
+  { the headers show the levels; the list is filled once, below }
+  Viewer.Filter.Levels := APreset.Levels;
+  FView.Levels := APreset.Levels;
+  Viewer.Invalidate;
+  ShowSearchSteps;
+  FilterTimerTimer(nil);
 end;
 
 { ---- the commands ---- }

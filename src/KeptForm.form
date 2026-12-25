@@ -9,7 +9,7 @@ form KeptWindow: TKeptWindow {
 
   SourceLabel: TLabel {
     Bounds = (20, 16, 250, 15)
-    Caption = "프로그램"
+    Caption = "출처"
   }
   SourceList: TListBox {
     Bounds = (20, 38, 250, 310)

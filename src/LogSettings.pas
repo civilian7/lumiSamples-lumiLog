@@ -35,6 +35,15 @@ type
     property GridLines: Boolean;
     { a message's letters in the list: a longer one is cut there, and whole in the detail window }
     property ShownLetters: Integer = 400;
+    { what marks words in the messages: a line for each, a colour's number (1..6), a tab and the text (LogQuery's
+      MarkPattern) }
+    property Highlights: string;
+    { the filters kept under names (LogPresets) }
+    property Presets: string;
+    { the taskbar's button flashes when an entry of a level comes in while another window is in front:
+      0 never, 1 an error or worse, 2 a warning or worse; and a sound with it }
+    property AlertLevel: Integer = 1;
+    property AlertSound: Boolean;
     { the list's columns }
     property ShowDate: Boolean;
     property ShowTime: Boolean = True;

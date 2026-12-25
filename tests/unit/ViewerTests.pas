@@ -11,6 +11,7 @@ uses
   fpcunit,
   testregistry,
   LogQuery,
+  LogPresets,
   LogSources,
   LogStore,
   LogView,
@@ -27,6 +28,8 @@ type
     procedure Parentheses_AndPhrases;
     procedure Terms_LeaveOutWhatIsUnderNot;
     procedure Plain_IsOneWordOnly;
+    procedure Slashes_AreARegularExpression;
+    procedure Presets_WrittenAndReadBack;
   end;
 
   TLineTests = class(TTestCase)
@@ -47,6 +50,7 @@ type
     procedure Oldest_GoWhenOverTheLimit;
     procedure Clear_KeepsTheNumbersGoingUp;
     procedure Read_InAnyOrder;
+    procedure Levels_AreCounted;
   end;
 
   TViewTests = class(TTestCase)
@@ -134,6 +138,60 @@ begin
   CheckEquals(2, Length(Terms));
   CheckEquals('quick', Terms[0]);
   CheckEquals('fox', Terms[1]);
+end;
+
+procedure TQueryTests.Slashes_AreARegularExpression;
+begin
+  var Query := TLogQuery.Parse('/time(out|d out)/ db');
+  CheckTrue(Query.Matches('db: the call timed out'));
+  CheckTrue(Query.Matches('db timeout'));
+  CheckFalse(Query.Matches('db: time is up'));
+  CheckFalse(Query.Matches('http timeout'));
+  CheckEquals(1, Length(Query.Patterns));
+  CheckEquals('time(out|d out)', Query.Patterns[0]);
+  CheckEquals(1, Length(Query.Terms));
+
+  { a path is words, and so is what is not a right expression }
+  CheckTrue(TLogQuery.Parse('/var/log').Matches('open /var/log/app.log'));
+  CheckEquals(0, Length(TLogQuery.Parse('/var/log').Patterns));
+  CheckTrue(TLogQuery.Parse('/a(b/').Matches('x /a(b/ y'));
+  CheckFalse(TLogQuery.Parse('NOT /e\d+/').Matches('code e42'));
+
+  CheckEquals('(?i)a\.b\(c\)', MarkPattern('a.b(c)'));
+  CheckEquals('(?i)e\d+', MarkPattern('/e\d+/'));
+end;
+
+procedure TQueryTests.Presets_WrittenAndReadBack;
+begin
+  var Presets: TArray<TFilterPreset>;
+  SetLength(Presets, 2);
+  Presets[0].Name := 'errors of the db';
+  Presets[0].Levels := [llError, llFatal];
+  Presets[0].Source := 'WebApi (1)';
+  Presets[0].Search := 'timeout OR "connection reset"';
+  Presets[0].Steps := ['db', '/e\d+/'];
+  Presets[0].HiddenTags := ['cache', ''];
+  Presets[0].HiddenSources := nil;
+  Presets[1].Name := 'all';
+  Presets[1].Levels := AllLogLevels;
+
+  var Back := ReadPresets(WritePresets(Presets));
+  CheckEquals(2, Length(Back));
+  CheckEquals('errors of the db', Back[0].Name);
+  CheckTrue(Back[0].Levels = [llError, llFatal]);
+  CheckEquals('WebApi (1)', Back[0].Source);
+  CheckEquals('timeout OR "connection reset"', Back[0].Search);
+  CheckEquals(2, Length(Back[0].Steps));
+  CheckEquals('/e\d+/', Back[0].Steps[1]);
+  CheckEquals(2, Length(Back[0].HiddenTags));
+  CheckEquals('', Back[0].HiddenTags[1]);
+  CheckEquals(0, Length(Back[0].HiddenSources));
+  CheckTrue(Back[1].Levels = AllLogLevels);
+  CheckEquals(0, Length(ReadPresets('')));
+
+  CheckEquals('12 ms', SpanText(12 / 86400000));
+  CheckEquals('1.234 s', SpanText(1234 / 86400000));
+  CheckEquals('2:03.400', SpanText(123400 / 86400000));
 end;
 
 procedure TQueryTests.Plain_IsOneWordOnly;
@@ -315,6 +373,26 @@ begin
       Step := (Step + 1777) mod 5000;
       CheckEquals(IntToStr(Step), Copy(Store.Text(Step), 1, Length(IntToStr(Step))));
     end;
+  finally
+    Store.Free;
+  end;
+end;
+
+procedure TStoreTests.Levels_AreCounted;
+begin
+  var Store := TLogStore.Create(FFolder, 100000, 1024 * 1024 * 1024);
+  try
+    for var I := 0 to 99 do
+    begin
+      var Entry := NewEntry(I, 'entry');
+      Entry.Level := if I mod 10 = 0 then llError else if I mod 10 = 1 then llWarning else llInfo;
+      Store.Add('app (1)', Entry);
+    end;
+    CheckEquals(10, Store.LevelCount(llError));
+    CheckEquals(10, Store.LevelCount(llWarning));
+    CheckEquals(80, Store.LevelCount(llInfo));
+    Store.Clear;
+    CheckEquals(0, Store.LevelCount(llError));
   finally
     Store.Free;
   end;

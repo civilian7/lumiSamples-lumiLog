@@ -176,6 +176,9 @@ form MainWindow: TMainWindow {
           {
             Action = ActClearFilters
           }
+          {
+            Action = ActPresets
+          }
         ]
       }
       {
@@ -248,7 +251,7 @@ form MainWindow: TMainWindow {
     }
     SourceLabel: TLabel {
       Bounds = (80, 12, 50, 15)
-      Caption = "프로그램"
+      Caption = "출처"
     }
     SourceCombo: TComboBox {
       Bounds = (138, 8, 240, 24)
@@ -288,6 +291,16 @@ form MainWindow: TMainWindow {
         Name = "message"
         AutoWidth = true
         Kind = spkMessage
+      }
+      {
+        Name = "warnings"
+        AutoSizeToText = true
+        PanelAlign = spaRight
+      }
+      {
+        Name = "errors"
+        AutoSizeToText = true
+        PanelAlign = spaRight
       }
       {
         Name = "count"
@@ -415,7 +428,7 @@ form MainWindow: TMainWindow {
     }
     ActCloseSource: TAction {
       ShortCut = 16471  // Ctrl+W
-      Caption = "고른 프로그램 닫기(&C)"
+      Caption = "고른 출처 닫기(&C)"
       OnExecute = CloseSourceExecute
     }
     ActBookmarkNext: TAction {
@@ -557,7 +570,13 @@ form MainWindow: TMainWindow {
       Caption = "lumiLog 정보(&A)"
       OnExecute = AboutExecute
     }
+    ActPresets: TAction {
+      ShortCut = 24646  // Ctrl+Shift+F
+      Caption = "저장한 필터(&S)..."
+      OnExecute = PresetsExecute
+    }
     ActOptions: TAction {
+      ShortCut = 16572  // Ctrl+,
       Caption = "옵션(&O)..."
       OnExecute = OptionsExecute
     }

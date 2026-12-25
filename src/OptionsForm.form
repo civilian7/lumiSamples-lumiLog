@@ -47,6 +47,25 @@ form OptionsWindow: TOptionsWindow {
         Caption = "새 버전 자동 확인"
         TabOrder = 2
       }
+      AlertLabel: TLabel {
+        Bounds = (20, 144, 170, 15)
+        Caption = "작업 표시줄 알림"
+      }
+      AlertCombo: TComboBox {
+        Bounds = (200, 140, 200, 24)
+        ReadOnly = true
+        Items = """
+          안 함
+          ERROR 이상
+          WARNING 이상
+          """
+        TabOrder = 50
+      }
+      SoundCheck: TCheckBox {
+        Bounds = (200, 172, 320, 24)
+        Caption = "소리도 내기"
+        TabOrder = 51
+      }
     }
     ListPage: TPageTabSheet {
       Align = alClient
@@ -174,6 +193,112 @@ form OptionsWindow: TOptionsWindow {
         TabOrder = 18
       }
     }
+    HighlightPage: TPageTabSheet {
+      Align = alClient
+      Caption = "강조"
+      HighlightEdit1: TEdit {
+        Bounds = (20, 20, 300, 24)
+        TabOrder = 62
+      }
+      HighlightCombo1: TComboBox {
+        Bounds = (332, 20, 160, 24)
+        ReadOnly = true
+        Items = """
+          빨강
+          주황
+          초록
+          파랑
+          보라
+          청록
+          """
+        TabOrder = 63
+      }
+      HighlightEdit2: TEdit {
+        Bounds = (20, 52, 300, 24)
+        TabOrder = 64
+      }
+      HighlightCombo2: TComboBox {
+        Bounds = (332, 52, 160, 24)
+        ReadOnly = true
+        Items = """
+          빨강
+          주황
+          초록
+          파랑
+          보라
+          청록
+          """
+        TabOrder = 65
+      }
+      HighlightEdit3: TEdit {
+        Bounds = (20, 84, 300, 24)
+        TabOrder = 66
+      }
+      HighlightCombo3: TComboBox {
+        Bounds = (332, 84, 160, 24)
+        ReadOnly = true
+        Items = """
+          빨강
+          주황
+          초록
+          파랑
+          보라
+          청록
+          """
+        TabOrder = 67
+      }
+      HighlightEdit4: TEdit {
+        Bounds = (20, 116, 300, 24)
+        TabOrder = 68
+      }
+      HighlightCombo4: TComboBox {
+        Bounds = (332, 116, 160, 24)
+        ReadOnly = true
+        Items = """
+          빨강
+          주황
+          초록
+          파랑
+          보라
+          청록
+          """
+        TabOrder = 69
+      }
+      HighlightEdit5: TEdit {
+        Bounds = (20, 148, 300, 24)
+        TabOrder = 70
+      }
+      HighlightCombo5: TComboBox {
+        Bounds = (332, 148, 160, 24)
+        ReadOnly = true
+        Items = """
+          빨강
+          주황
+          초록
+          파랑
+          보라
+          청록
+          """
+        TabOrder = 71
+      }
+      HighlightEdit6: TEdit {
+        Bounds = (20, 180, 300, 24)
+        TabOrder = 72
+      }
+      HighlightCombo6: TComboBox {
+        Bounds = (332, 180, 160, 24)
+        ReadOnly = true
+        Items = """
+          빨강
+          주황
+          초록
+          파랑
+          보라
+          청록
+          """
+        TabOrder = 73
+      }
+    }
     ReceivePage: TPageTabSheet {
       Align = alClient
       Caption = "받기"
@@ -261,6 +386,12 @@ form OptionsWindow: TOptionsWindow {
   Footer: TPanel {
     Bounds = (0, 0, 560, 52)
     Align = alBottom
+    DefaultsButton: TButton {
+      Bounds = (20, 10, 110, 30)
+      Caption = "기본값"
+      TabOrder = 99
+      OnClick = DefaultsClick
+    }
     OkButton: TButton {
       Bounds = (340, 10, 96, 30)
       Anchors = [akTop, akRight]

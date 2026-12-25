@@ -61,13 +61,16 @@ type
     FUdp: IUdpServer;
     FUdpPort: Word;
     FUdpDropped: Int64;
+    { the number (seq) of the last entry each program sent by UDP: a gap before the next is what was lost on
+      the way, which nothing else tells }
+    FLastSeq: TDictionary<string, Int64>;
     FUdpRefused: Int64;
     { set before StartUdp: read by the receiving thread }
     FAllowed: TArray<string>;
     FStopping: Boolean;
     procedure PipeMessage(const AConnId: UInt64; const AData: TBytes);
     procedure UdpMessage(const APeerAddr: string; const APeerPort: Word; const AData: TBytes);
-    function Parse(const AData: TBytes; const APeer: string): TArray<TReceivedEntry>;
+    function Parse(const AData: TBytes; const APeer: string; AOrdered: Boolean): TArray<TReceivedEntry>;
     function WaitingFull: Boolean;
   public
     constructor Create;
@@ -132,6 +135,7 @@ begin
   inherited Create;
   FLock := TCriticalSection.Create;
   FWaiting := TList<TReceivedEntry>.Create;
+  FLastSeq := TDictionary<string, Int64>.Create;
 end;
 
 destructor TLogReceiver.Destroy;
@@ -140,6 +144,7 @@ begin
   StopUdp;
   StopPipe;
   FWaiting.Free;
+  FLastSeq.Free;
   FLock.Free;
   inherited Destroy;
 end;
@@ -249,7 +254,7 @@ end;
 
 procedure TLogReceiver.PipeMessage(const AConnId: UInt64; const AData: TBytes);
 begin
-  var Entries := Parse(AData, '');
+  var Entries := Parse(AData, '', False);
   if Entries = nil then
     Exit;
 
@@ -277,7 +282,7 @@ begin
   var Peer := APeerAddr;
   if (Peer = '127.0.0.1') or (Peer = '::1') then
     Peer := '';
-  var Entries := Parse(AData, Peer);
+  var Entries := Parse(AData, Peer, True);
   if Entries = nil then
     Exit;
 
@@ -308,7 +313,8 @@ begin
   end;
 end;
 
-function TLogReceiver.Parse(const AData: TBytes; const APeer: string): TArray<TReceivedEntry>;
+{ AOrdered: the entries' numbers are looked at for a gap (UDP: a datagram lost leaves no other trace) }
+function TLogReceiver.Parse(const AData: TBytes; const APeer: string; AOrdered: Boolean): TArray<TReceivedEntry>;
 begin
   Result := nil;
   var Doc: TJsonObject := nil;
@@ -326,7 +332,8 @@ begin
   end;
 
   try
-    var Source := Format('%s (%d)', [Doc.S['app'], Doc.I['pid']]);
+    { a program that gave no name is known by its number alone }
+    var Source := if Doc.S['app'] = '' then Format('pid %d', [Doc.I['pid']]) else Format('%s (%d)', [Doc.S['app'], Doc.I['pid']]);
     if APeer <> '' then
       Source := Source + ' @' + APeer;
 
@@ -346,6 +353,28 @@ begin
     var Items := Doc.A['items'];
     var Dropped := Doc.L['dropped'];
     var Count := 0;
+
+    if AOrdered and (Items.Count > 0) then
+    begin
+      { what the sender dropped itself took numbers too: that part of a gap it has told already }
+      var FirstSeq := Items.O[0].L['seq'];
+      var LastSeq := Items.O[Items.Count - 1].L['seq'];
+      FLock.Enter;
+      try
+        var Known: Int64;
+        if not FLastSeq.TryGetValue(Source, Known) then
+          FLastSeq.Add(Source, LastSeq)
+        else if LastSeq > Known then
+        begin
+          { numbers that go back (a datagram that came late, a sender that numbers anew) say nothing }
+          if (FirstSeq > Known + 1) and (FirstSeq - Known - 1 > Dropped) then
+            Dropped := FirstSeq - Known - 1;
+          FLastSeq[Source] := LastSeq;
+        end;
+      finally
+        FLock.Leave;
+      end;
+    end;
     SetLength(Result, Items.Count + 1);
 
     if Dropped > 0 then

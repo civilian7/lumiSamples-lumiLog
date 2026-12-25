@@ -12,8 +12,9 @@ It was made to move the drawing and searching of logs out of the program. The pr
 
 - Receives the logs of programs on the same computer by a named pipe, and those of other computers by UDP.
 - Follows a log file to its end as it grows.
-- Shows the logs of several programs in one list, filtered by program, level, tag and search text.
-- Searches with AND, OR, NOT, parentheses and quotation marks, and searches again within the results.
+- Shows the logs of several programs in one list, filtered by source, level, tag and search text. The source column says who sent each line.
+- Searches with AND, OR, NOT, parentheses, quotation marks and regular expressions, and searches again within the results.
+- Flashes the taskbar when an error comes in, colours the words you name, and keeps the filters you use often under names.
 - Shows the whole entry in a detail pane: JSON laid out and coloured, binary data as hex.
 - Keeps what it received in a file a day for each program, to be opened again later.
 - Takes millions of entries without much memory: the texts stay on the disk and are read when needed.
@@ -99,10 +100,13 @@ Starting the viewer while one runs opens no new window: the files on the command
 - Open a log file with **File > Open Log File**, or drop it on the window.
 - The button at the top left pauses listening. What comes in meanwhile is kept, and appears in the list when the button is pressed again.
 - The pin button beside it keeps the position: new entries do not move the place you are reading.
+- When entries sent by UDP are lost on the way, a line `N entries were lost` is put where their numbers skip.
+- UDP has no authentication. With other computers allowed, anyone who reaches the port can send entries: narrow it with **Addresses to receive from**.
+- When an entry of ERROR or worse comes in while the viewer is behind other windows, its taskbar button flashes. The options widen this to WARNING, turn it off, or add a sound.
 
 ### Filtering and searching
 
-- **Program**: the logs of one program only. Ctrl+W takes the chosen program out of the list.
+- **Source**: the logs of one program or file only. Ctrl+W takes the chosen source out of the list.
 - **Level, Tag**: chosen with the ▼ in the list's headers, as in a spreadsheet.
 - **View > Range**: all, from now, the last 5 minutes, the last hour, today.
 - **Search**: looks in the message, the tag and the detail. Only the matching lines stay, with the matching text marked. Ctrl+F goes to the search box; F3 and Shift+F3 go to the next and the previous line.
@@ -114,14 +118,19 @@ Starting the viewer while one runs opens no new window: the files on the command
 | `error NOT retry`, `error -retry`, `error !retry` | the first without the second |
 | `(db OR http) error` | grouping |
 | `"connection reset"` | a phrase |
+| `/time(out\|d out)/` | a regular expression, between slashes |
 
 NOT binds first, then AND, then OR. Upper and lower case are the same.
 
 Enter (Ctrl+R) in the search box fixes the search, and the next one looks only within its results. Esc undoes the last fixed search, Ctrl+Shift+R all of them.
 
+- **Kept filters**: **View > Kept Filters** (Ctrl+Shift+F) keeps the source, levels, tags and searches as they are under a name, and brings them back.
+- **Errors and warnings**: `Errors N` and `Warnings N` in the status bar show only that level and worse when pressed, and everything again at the next press.
+- **Marks**: a word or a `/regular expression/` with a colour on the **Marks** page of the options colours that part of the messages. Up to six.
+
 ### The detail pane
 
-A chosen line is shown below with its time, level, tag, message and detail.
+A chosen line is shown below with its time, level, source, tag, message and detail. The `+867 ms` at the end of the first line is the time since the line before it in the list. With several lines chosen, the status bar has their number and the time from the first to the last.
 
 - A message or detail that is JSON is laid out. XML, HTML, SQL and YAML are coloured too.
 - Binary detail, and a message with control characters, is shown as hex.
@@ -145,6 +154,7 @@ A chosen line is shown below with its time, level, tag, message and detail.
 |---|---|---|
 | General | Language, theme | as in Windows |
 | | Check for new versions automatically | on |
+| | Flash the taskbar, with a sound | ERROR and worse, off |
 | List | Scroll with new entries | on |
 | | Newest entries first | off |
 | | Date, time, level, source and tag columns | all but the date |
@@ -154,13 +164,14 @@ A chosen line is shown below with its time, level, tag, message and detail.
 | | Text size | default |
 | | Letters of a message shown | 400 (in the list; the detail pane shows all of it) |
 | | Show the detail pane, wrap its lines, lay JSON out over several lines | on, off, on |
+| Marks | a word or a `/regular expression/` and a colour, six lines | empty |
 | Receiving | Receive by pipe, pipe name | on, `LumiLogRelay` |
 | | Receive by UDP, UDP port | on, 51515 |
 | | Receive from other computers too, addresses to receive from | off, empty |
 | Keeping | Keep received logs in files, days kept | on, 30 days (0 keeps them for ever) |
 | | Entries kept, megabytes kept | 2 million, 2048 MB |
 
-**OK** applies them at once. With **Newest entries first** the list is also filled from the newest entry.
+**OK** applies them at once. **Defaults** puts every box back to what it was at first, and Ctrl+, opens the options. With **Newest entries first** the list is also filled from the newest entry.
 
 The language and the theme are also changed with the buttons in the title bar. The settings are kept in `%APPDATA%\lumiLog\settings.json`. `--pipe=` and `--udp=` on the command line come before the options for that run.
 

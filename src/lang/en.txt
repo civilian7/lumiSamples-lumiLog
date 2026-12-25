@@ -6,7 +6,7 @@
 받기(&R)	&Receive
 도구(&T)	&Tools
 도움말(&H)	&Help
-프로그램	Program
+출처	Source
 레벨	Level
 태그	Tag
 내용	Text
@@ -22,7 +22,7 @@
 헥스	Hex
 로그 파일 열기(&O)...	&Open Log File...
 이전 로그 열기(&P)...	Open &Kept Logs...
-고른 프로그램 닫기(&C)	&Close Chosen Program
+고른 출처 닫기(&C)	&Close Chosen Source
 다음 책갈피(&B)	Next &Bookmark
 이전 책갈피(&K)	Previous Boo&kmark
 책갈피 모두 지우기(&M)	Clear All Book&marks
@@ -124,3 +124,24 @@ JSON을 여러 줄로 정리	Lay JSON out over several lines
 UDP로 받기	Receive by UDP
 받기	Receiving
 줄 번호	Line numbers
+오류 %d	Errors %d
+경고 %d	Warnings %d
+%d줄 선택  ·  간격 %s	%d lines chosen  ·  %s apart
+현재 필터 저장...	Keep the Filters as They Are...
+삭제: %s	Remove: %s
+이름	Name
+필터 저장	Keep Filters
+저장한 필터(&S)...	Kept Filter&s...
+작업 표시줄 알림	Flash the taskbar
+안 함	Never
+ERROR 이상	ERROR and worse
+WARNING 이상	WARNING and worse
+소리도 내기	With a sound
+강조	Marks
+기본값	Defaults
+빨강	Red
+주황	Orange
+초록	Green
+파랑	Blue
+보라	Purple
+청록	Teal
