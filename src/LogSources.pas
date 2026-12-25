@@ -24,6 +24,8 @@ uses
 const
   { parsed entries waiting for the window: above this the pipe waits and UDP drops }
   MaxWaitingEntries = 100000;
+  { a line of a file followed is no longer than this: what goes on without a line's end is cut there }
+  MaxLineBytes = 1024 * 1024;
 
 type
   TReceivedKind = (
@@ -451,6 +453,12 @@ begin
           Entries.Add(ParseLine(TEncoding.UTF8.GetString(Data, LineStart, LineEnd - LineStart)));
         LineStart := I + 1;
       end;
+    { a file with no line ends (not a log) would be kept whole, and joined again at every reading }
+    if Length(Data) - LineStart > MaxLineBytes then
+    begin
+      Entries.Add(ParseLine(TEncoding.UTF8.GetString(Data, LineStart, Length(Data) - LineStart)));
+      LineStart := Length(Data);
+    end;
     FRest := Copy(Data, LineStart, Length(Data) - LineStart);
     Result := Entries.ToArray;
   finally

@@ -68,6 +68,7 @@ UDP %d 열지 못함	UDP %d could not be opened
 일시 정지	Paused
 파일을 열지 못했습니다.	The file could not be opened.
 파일을 저장하지 못했습니다.	The file could not be saved.
+받은 로그를 임시 파일에 쓰지 못했습니다.	The logs received could not be written to the temporary file.
 lumiLog [파일.log ...] [--pipe=이름] [--udp=포트] [--udp-any] [--no-pipe] [--no-udp]\n\n--pipe=이름    받을 파이프의 이름\n--udp=포트     받을 UDP 포트\n--udp-any      다른 PC 에서 보낸 것도 받기\n--no-pipe      파이프로 받지 않기\n--no-udp       UDP 로 받지 않기\n--new          이미 떠 있는 뷰어와 따로 띄우기	lumiLog [file.log ...] [--pipe=name] [--udp=port] [--udp-any] [--no-pipe] [--no-udp]\n\n--pipe=name    the pipe to receive by\n--udp=port     the UDP port to receive by\n--udp-any      receive from other computers too\n--no-pipe      do not receive by pipe\n--no-udp       do not receive by UDP\n--new          a viewer of its own beside the one that runs
 듣기 시작	Start listening
 듣기 일시 중지	Pause listening

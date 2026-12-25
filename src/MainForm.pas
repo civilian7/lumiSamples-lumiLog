@@ -3,9 +3,9 @@ unit MainForm;
 { The viewer's window: the entries of every program that sends its log here (System.Log.Relay: a named pipe, UDP)
   and of the log files opened, in one list; what is shown is chosen by program, level, tag and text.
 
-  Everything received is kept in FStore, on the disk (LogStore): in memory a head for each entry only. The list
-  (Viewer) holds the newest of those the filters let through, a long message cut to its start, and is filled
-  again from FStore when a filter changes or the pause ends. The detail window reads the whole entry from FStore. }
+  Everything received is kept in FStore, on the disk (LogStore): in memory a head for each entry only. Which of
+  them are shown is FView's (LogView): the list (Viewer) is virtual and asks for the lines it draws, a long message
+  cut to its start. The detail window reads the whole entry from FStore and shows it in parts (LogDetail). }
 
 interface
 
@@ -48,6 +48,8 @@ uses
   LogStore,
   LogArchive,
   LogQuery,
+  LogView,
+  LogDetail,
   LogLang,
   LogSettings;
 {$ENDREGION}
@@ -173,19 +175,9 @@ type
     FStore: TLogStore;
     { what programs sent, kept a file a day; nil when not kept }
     FArchive: TLogArchive;
-    { the levels let through }
-    FLevels: TLogLevels;
-    { the entries from this time on are shown; 0: all }
-    FFrom: TDateTime;
-    { a program closed: its entries before this one are shown no more }
-    FClosed: TDictionary<string, Int64>;
-    { the entries the filters let through, by their numbers in the store, the oldest first: the list is virtual and
-      asks for each line it draws (ViewerGetEntry) }
-    FShown: TList<Int64>;
-    { the tags and programs unchecked in the list's headers, by their numbers in the store; a number past the end
-      is one not looked at yet (TagHidden, SourceHidden) }
-    FHiddenTags: TArray<Boolean>;
-    FHiddenSources: TArray<Boolean>;
+    { the entries the choices let through (LogView): the list is virtual and asks for each line it draws
+      (ViewerGetEntry) }
+    FView: TLogView;
     { the programs and files seen, in the order of SourceCombo after its first item (all of them) }
     FSources: TStringList;
     FPipeName: string;
@@ -205,10 +197,7 @@ type
     FLost: Int64;
     FStatusShown: string;
     FTicks: Integer;
-    { the search typed in TextEdit, and those fixed before it (search within the results): an entry is shown
-      when it matches every one of them }
-    FSearch: TLogQuery;
-    FSearchSteps: TArray<TLogQuery>;
+    { the searches fixed (search within the results, FView.Steps), as they were typed }
     FSearchStepTexts: TArray<string>;
     { where the last find stopped, a place in the list as shown; -1: nowhere yet }
     FFindPlace: Integer;
@@ -228,16 +217,10 @@ type
     function DetailBodyText: string;
     procedure ShowDetailEntry;
     procedure ShowDetailBody(const ABody, ASyntax: string; const ABytes: TBytes; AHeadLines: Integer);
-    function HeadShown(AEntry: Int64; const AHead: TStoredHead): Boolean;
-    function TextShown(const ATag, AText, ADetail: string): Boolean;
-    function StoredShown(AEntry: Int64; const AHead: TStoredHead): Boolean;
     function StoredEntry(AEntry: Int64): TLogEntry;
     function StoredAt(ARow: Integer): Int64;
-    function TagHidden(ANumber: Integer): Boolean;
-    function SourceHidden(ANumber: Integer): Boolean;
     procedure ViewerGetEntry(ASender: TObject; AIndex: Integer; var AEntry: TLogEntry);
     procedure ViewerColumnValues(ASender: TObject; AColumn: TLogColumn; var AValues: TArray<string>);
-    function Searching: Boolean;
     procedure ShowSearchSteps;
     procedure ShowSearchTerms;
     procedure LevelCheck(ASender: TObject; AIndex: Integer);
@@ -256,7 +239,6 @@ type
     procedure ReadCommandLine;
     procedure AddSource(const ASource: string);
     procedure AddEntries(const AEntries: TArray<TReceivedEntry>; AKeep: Boolean);
-    function SourceShown(const ASource: string): Boolean;
     function ShownEntry(AEntry: Int64; const AHead: TStoredHead; const AText: string): TLogEntry;
     procedure FillViewer;
     procedure OpenFile(const AFileName: string);
@@ -301,7 +283,7 @@ uses
 {$R *.form}
 
 const
-  AppVersion = '1.1.0';
+  AppVersion = '1.1.1';
   { a message's letters in the list: a longer one is cut there, and whole in the detail window }
   ShownLetters = 400;
   SpoolFolder = 'spool';
@@ -327,6 +309,7 @@ const
   SCount = '%d / %d';
   SOpenFailed = '파일을 열지 못했습니다.';
   SSaveFailed = '파일을 저장하지 못했습니다.';
+  SStoreFailed = '받은 로그를 임시 파일에 쓰지 못했습니다.';
   SLostTag = 'lumiLog';
   SUsage = 'lumiLog [파일.log ...] [--pipe=이름] [--udp=포트] [--udp-any] [--no-pipe] [--no-udp]' + #13#10#13#10 +
     '--pipe=이름    받을 파이프의 이름' + #13#10 +
@@ -360,7 +343,7 @@ begin
   FTails := TObjectList<TLogFileTail>.Create(True);
   FStore := TLogStore.Create(TPath.Combine(TAppInfo.Paths.Cache, SpoolFolder), Settings.MaxStored,
     Int64(Settings.MaxStoredMB) * 1024 * 1024);
-  FShown := TList<Int64>.Create;
+  FView := TLogView.Create(FStore);
   Viewer.OnGetEntry := ViewerGetEntry;
   Viewer.OnGetColumnValues := ViewerColumnValues;
   Viewer.VirtualMode := True;
@@ -397,8 +380,6 @@ begin
   FTexts := TFormTexts.Create(Self);
   FTexts.Translate;
   Application.OnSecondInstance := SecondInstance;
-  FLevels := AllLogLevels;
-  FClosed := TDictionary<string, Int64>.Create;
   ActFromAll.Checked := True;
   FSources := TStringList.Create;
   FPipeName := if Settings.PipeName = '' then LogRelayPipeName else Settings.PipeName;
@@ -422,6 +403,9 @@ begin
   LevelEdit.DropdownHeight := LevelDropdownHeight;
   ApplyLevels;
   ArrangeFilterBar;
+  { no smaller than this: the filter bar and a few lines of the list stay in sight }
+  Constraints.MinWidth := 720;
+  Constraints.MinHeight := 420;
 
   ApplySettings;
   ReadCommandLine;
@@ -440,9 +424,8 @@ begin
   FReceiver.Free;
   FTails.Free;
   FArchive.Free;
+  FView.Free;
   FStore.Free;
-  FShown.Free;
-  FClosed.Free;
   FSources.Free;
   FTexts.Free;
 end;
@@ -533,13 +516,27 @@ end;
 
 procedure TMainWindow.ReceiveTimerTimer(Sender: TObject);
 begin
-  { what programs send is kept for later; what is read from a file is in that file already }
-  AddEntries(FReceiver.Take, True);
+  try
+    { what programs send is kept for later; what is read from a file is in that file already }
+    AddEntries(FReceiver.Take, True);
 
-  for var Tail in FTails do
-  begin
-    var More: Boolean;
-    AddEntries(Tail.Read(FileBytesPerTick, More), False);
+    for var Tail in FTails do
+    begin
+      var More: Boolean;
+      AddEntries(Tail.Read(FileBytesPerTick, More), False);
+    end;
+  except
+    { the store's file could not be written (a disk that is full or gone): said once, not at every tick. The
+      programs sending wait meanwhile, and receiving goes on when the message is closed }
+    on Problem: EStreamError do
+    begin
+      ReceiveTimer.Enabled := False;
+      try
+        MessageDlg(Tr(SStoreFailed) + #13#10 + Problem.Message, mtError, [mbOK], 0);
+      finally
+        ReceiveTimer.Enabled := True;
+      end;
+    end;
   end;
 
   Inc(FTicks);
@@ -585,73 +582,6 @@ begin
   SourceCombo.Items.Add(ASource);
 end;
 
-function TMainWindow.SourceShown(const ASource: string): Boolean;
-begin
-  var Selected := SourceCombo.ItemIndex;
-  Result := (Selected <= 0) or (FSources[Selected - 1] = ASource);
-end;
-
-function TMainWindow.Searching: Boolean;
-begin
-  Result := not FSearch.IsEmpty or (FSearchSteps <> nil);
-end;
-
-{ by what is in memory: the level, the time, the program }
-function TMainWindow.HeadShown(AEntry: Int64; const AHead: TStoredHead): Boolean;
-begin
-  Result := (AHead.Level in FLevels) and (AHead.Timestamp >= FFrom);
-  if not Result then
-    Exit;
-
-  if TagHidden(AHead.Tag) or SourceHidden(AHead.Source) then
-    Exit(False);
-
-  var Source := FStore.SourceName(AHead.Source);
-  Result := SourceShown(Source);
-  var Cut: Int64;
-  if Result and (FClosed.Count > 0) and FClosed.TryGetValue(Source, Cut) then
-    Result := AEntry >= Cut;
-end;
-
-{ by the searches: in the message, the tag and the detail }
-function TMainWindow.TextShown(const ATag, AText, ADetail: string): Boolean;
-begin
-  var Lower := LowerCase(ATag + #10 + AText + #10 + ADetail);
-  for var I := 0 to High(FSearchSteps) do
-    if not FSearchSteps[I].Matches(Lower) then
-      Exit(False);
-  Result := FSearch.Matches(Lower);
-end;
-
-{ an entry of the store: by its head, and when something is searched by what is read from the disk }
-function TMainWindow.StoredShown(AEntry: Int64; const AHead: TStoredHead): Boolean;
-begin
-  Result := HeadShown(AEntry, AHead);
-  if Result and Searching then
-    Result := TextShown(FStore.TagName(AHead.Tag), FStore.Text(AEntry), FStore.Detail(AEntry));
-end;
-
-{ a tag unchecked in the list's header; each tag is looked up once after the header's choice changes }
-function TMainWindow.TagHidden(ANumber: Integer): Boolean;
-begin
-  if Viewer.Filter.ExcludedTags.Count = 0 then
-    Exit(False);
-
-  for var I := Length(FHiddenTags) to ANumber do
-    FHiddenTags := FHiddenTags + [Viewer.Filter.ExcludedTags.IndexOf(FStore.TagName(I)) >= 0];
-  Result := FHiddenTags[ANumber];
-end;
-
-function TMainWindow.SourceHidden(ANumber: Integer): Boolean;
-begin
-  if Viewer.Filter.ExcludedSources.Count = 0 then
-    Exit(False);
-
-  for var I := Length(FHiddenSources) to ANumber do
-    FHiddenSources := FHiddenSources + [Viewer.Filter.ExcludedSources.IndexOf(FStore.SourceName(I)) >= 0];
-  Result := FHiddenSources[ANumber];
-end;
-
 { an entry of the store, whole: the message and the detail read from the disk }
 function TMainWindow.StoredEntry(AEntry: Int64): TLogEntry;
 begin
@@ -668,8 +598,8 @@ end;
 { the entry of a row of the list as it is shown; -1: none }
 function TMainWindow.StoredAt(ARow: Integer): Int64;
 begin
-  var Place := if Viewer.NewestFirst then FShown.Count - 1 - ARow else ARow;
-  Result := if (Place >= 0) and (Place < FShown.Count) then FShown[Place] else -1;
+  var Place := if Viewer.NewestFirst then FView.Count - 1 - ARow else ARow;
+  Result := if (Place >= 0) and (Place < FView.Count) then FView[Place] else -1;
 end;
 
 { a line the list draws, copies or searches: a long message's start, and no detail (the detail window reads the
@@ -687,10 +617,10 @@ end;
 
 procedure TMainWindow.ViewerGetEntry(ASender: TObject; AIndex: Integer; var AEntry: TLogEntry);
 begin
-  if (AIndex < 0) or (AIndex >= FShown.Count) or not FStore.Has(FShown[AIndex]) then
+  if (AIndex < 0) or (AIndex >= FView.Count) or not FStore.Has(FView[AIndex]) then
     Exit;
 
-  var Entry := FShown[AIndex];
+  var Entry := FView[AIndex];
   AEntry := ShownEntry(Entry, FStore.Head(Entry), FStore.Text(Entry));
 end;
 
@@ -712,7 +642,6 @@ begin
   if AEntries = nil then
     Exit;
 
-  var Search := Searching;
   Viewer.BeginUpdate;
   try
     for var I := 0 to High(AEntries) do
@@ -737,9 +666,7 @@ begin
       if FPaused then
         Continue;
 
-      if HeadShown(Added, FStore.Head(Added)) and
-        (not Search or TextShown(Received.Entry.Tag, Received.Entry.Text, Received.Entry.Detail)) then
-        FShown.Add(Added);
+      FView.Add(Added, Received.Entry);
     end;
   finally
     Viewer.EndUpdate;
@@ -747,19 +674,16 @@ begin
 
   { to the disk, and the oldest out when there are too many: those leave the list too }
   FStore.Flush;
-  var Gone := 0;
-  while (Gone < FShown.Count) and (FShown[Gone] < FStore.First) do
-    Inc(Gone);
+  var Gone := FView.DropGone;
   if Gone > 0 then
   begin
-    FShown.DeleteRange(0, Gone);
     if Gone <= Viewer.VirtualCount then
       Viewer.VirtualRemoved(Gone)
     else
-      Viewer.VirtualReset(FShown.Count);
+      Viewer.VirtualReset(FView.Count);
   end;
   if not FPaused then
-    Viewer.VirtualCount := FShown.Count;
+    Viewer.VirtualCount := FView.Count;
   if AKeep and (FArchive <> nil) then
     try
       FArchive.Flush;
@@ -771,15 +695,13 @@ end;
 
 procedure TMainWindow.FillViewer;
 begin
-  { which entries: by their heads, and by their messages (read from the disk) only when something is searched }
-  FHiddenTags := nil;
-  FHiddenSources := nil;
-  FShown.Clear;
-  for var Entry := FStore.First to FStore.First + FStore.Count - 1 do
-    if StoredShown(Entry, FStore.Head(Entry)) then
-      FShown.Add(Entry);
+  { the choices as the window has them now: the program, and what is unchecked in the list's headers }
+  var Selected := SourceCombo.ItemIndex;
+  FView.Source := if Selected <= 0 then '' else FSources[Selected - 1];
+  FView.Hide(Viewer.Filter.ExcludedTags, Viewer.Filter.ExcludedSources);
+  FView.Fill;
 
-  Viewer.VirtualReset(FShown.Count);
+  Viewer.VirtualReset(FView.Count);
   FFindPlace := -1;
   ShowDetail;
 end;
@@ -829,9 +751,9 @@ begin
 
   LevelEdit.Text := if Levels = AllLogLevels then Tr(SAllSources) else Names;
 
-  if Levels <> FLevels then
+  if Levels <> FView.Levels then
   begin
-    FLevels := Levels;
+    FView.Levels := Levels;
     if not FPaused and (FStore.Count > 0) then
       FillViewer;
   end;
@@ -929,6 +851,7 @@ procedure TMainWindow.ArrangeFilterBar;
 const
   Gap = 16;
   LabelGap = 6;
+  RightEdge = 8;
 begin
   { the level and the tag are chosen in the list's headers: their boxes leave the bar, the rest moves up }
   Viewer.Visibility.ShowHeaderFilters := True;
@@ -941,14 +864,15 @@ begin
   var Left := SourceCombo.Left + SourceCombo.Width + Gap;
   TextLabel.Left := Left;
   TextEdit.Left := TextLabel.Left + TextLabel.Width + LabelGap;
-  TextEdit.Width := 480;
+  { to the bar's right edge, and with it when the window is made wider or narrower }
+  TextEdit.Width := Max(FilterBar.Width - TextEdit.Left - RightEdge, 120);
 end;
 
 { a level, a tag or a program checked in a header: the list only notes it, and the entries are chosen here, from
   the whole store. A moment after the last click, not at each }
 procedure TMainWindow.ViewerFilterChanged(Sender: TObject);
 begin
-  FLevels := Viewer.Filter.Levels;
+  FView.Levels := Viewer.Filter.Levels;
   FilterTimer.Enabled := False;
   FilterTimer.Enabled := True;
 end;
@@ -972,7 +896,7 @@ end;
 procedure TMainWindow.FilterTimerTimer(Sender: TObject);
 begin
   FilterTimer.Enabled := False;
-  FSearch := TLogQuery.Parse(TextEdit.Text);
+  FView.Search := TLogQuery.Parse(TextEdit.Text);
   FFindPlace := -1;
   ShowSearchTerms;
   if not FPaused then
@@ -992,9 +916,9 @@ begin
     { the text typed first, then the searches fixed, the last one first }
     if TextEdit.Text <> '' then
       TextEdit.Text := ''
-    else if FSearchSteps <> nil then
+    else if FView.Steps <> nil then
     begin
-      SetLength(FSearchSteps, Length(FSearchSteps) - 1);
+      FView.Steps := Copy(FView.Steps, 0, Length(FView.Steps) - 1);
       SetLength(FSearchStepTexts, Length(FSearchStepTexts) - 1);
       ShowSearchSteps;
       FilterTimerTimer(Sender);
@@ -1010,7 +934,7 @@ begin
   var Query := TLogQuery.Parse(Typed);
   if not Query.IsEmpty then
   begin
-    FSearchSteps := FSearchSteps + [Query];
+    FView.Steps := FView.Steps + [Query];
     FSearchStepTexts := FSearchStepTexts + [Typed];
     TextEdit.Text := '';
     ShowSearchSteps;
@@ -1021,7 +945,7 @@ end;
 
 procedure TMainWindow.SearchResetExecute(Sender: TObject);
 begin
-  FSearchSteps := nil;
+  FView.Steps := nil;
   FSearchStepTexts := nil;
   TextEdit.Text := '';
   ShowSearchSteps;
@@ -1044,8 +968,8 @@ end;
   not the words under NOT }
 procedure TMainWindow.ShowSearchTerms;
 begin
-  var Terms := FSearch.Terms;
-  for var Step in FSearchSteps do
+  var Terms := FView.Search.Terms;
+  for var Step in FView.Steps do
     Terms := Terms + Step.Terms;
   Viewer.SearchTerms := Terms;
 end;
@@ -1053,11 +977,11 @@ end;
 { the next line of those shown that has what is searched for: the search typed, or else the one fixed last }
 procedure TMainWindow.Find(AForward: Boolean);
 begin
-  var Query := FSearch;
+  var Query := FView.Search;
   var Typed := Trim(TextEdit.Text);
-  if Query.IsEmpty and (FSearchSteps <> nil) then
+  if Query.IsEmpty and (FView.Steps <> nil) then
   begin
-    Query := FSearchSteps[High(FSearchSteps)];
+    Query := FView.Steps[High(FView.Steps)];
     Typed := FSearchStepTexts[High(FSearchStepTexts)];
   end;
   if Query.IsEmpty then
@@ -1100,54 +1024,6 @@ end;
 procedure TMainWindow.ViewerSelectionChanged(Sender: TObject);
 begin
   ShowDetail;
-end;
-
-// The JSON at the end of AText, laid out over several lines: all of AText when it is JSON, or the part from
-// the first brace or bracket when that part is (as in: response 12: {"status":200}). ABefore: the words before it.
-function SplitJson(const AText: string; out ABefore, APretty: string): Boolean;
-begin
-  Result := False;
-  var Start := 0;
-  for var I := 1 to Length(AText) do
-    if (AText[I] = '{') or (AText[I] = '[') then
-    begin
-      Start := I;
-      Break;
-    end;
-  if Start = 0 then
-    Exit;
-
-  { the last letter must close it: most messages with a bracket are not JSON, and are not parsed at all }
-  var Rest := TrimRight(Copy(AText, Start, MaxInt));
-  var Last := Rest[Length(Rest)];
-  if (Last <> '}') and (Last <> ']') then
-    Exit;
-
-  try
-    var Parsed := TJsonObject.Parse(Rest);
-    if Parsed = nil then
-      Exit;
-    try
-      APretty := Parsed.ToJSON(False).Replace(#9, '  ');
-    finally
-      Parsed.Free;
-    end;
-  except
-    { not JSON }
-    Exit;
-  end;
-
-  ABefore := TrimRight(Copy(AText, 1, Start - 1));
-  Result := True;
-end;
-
-{ bytes that are no text: a control character other than a tab or a line's end }
-function IsBinaryText(const AText: string): Boolean;
-begin
-  for var I := 1 to Length(AText) do
-    if (AText[I] < ' ') and (AText[I] <> #9) and (AText[I] <> #10) and (AText[I] <> #13) then
-      Exit(True);
-  Result := False;
 end;
 
 function ResourceText(const AResource: string): string;
@@ -1216,64 +1092,11 @@ end;
   syntax that colours it or bytes. The toolbar's "as it came" leaves JSON as it is, "bytes" makes bytes of the text }
 procedure TMainWindow.DetailParts(out AMessage, ABody, ASyntax: string; out ABytes: TBytes);
 begin
-  var Entry := FDetailEntry;
-  AMessage := Entry.Text;
-  ABody := '';
-  ASyntax := 'SYNTAX_TEXT';
-  ABytes := nil;
-  var Before, Pretty: string;
-
-  if Entry.DetailType = 'binary' then
-  begin
-    { bytes sent with the message (TLog.LogBytes): as they are }
-    try
-      ABytes := TNetEncoding.Base64.DecodeStringToBytes(Entry.Detail);
-    except
-      ABytes := nil;
-    end;
-    if ABytes = nil then
-      ABody := Entry.Detail;
-  end
-  else if Entry.Detail <> '' then
-  begin
-    ABody := Entry.Detail;
-    var MayBeJson := (Entry.DetailType = 'json') or (Entry.DetailType = '');
-    if MayBeJson and not FDetailRaw and SplitJson(ABody, Before, Pretty) then
-    begin
-      ABody := if Before = '' then Pretty else Before + #13#10 + Pretty;
-      ASyntax := 'SYNTAX_JSON';
-    end
-    else if Entry.DetailType = 'json' then
-      ASyntax := 'SYNTAX_JSON'
-    else if Entry.DetailType = 'xml' then
-      ASyntax := 'SYNTAX_XML'
-    else if Entry.DetailType = 'html' then
-      ASyntax := 'SYNTAX_HTML'
-    else if Entry.DetailType = 'sql' then
-      ASyntax := 'SYNTAX_SQL'
-    else if Entry.DetailType = 'yaml' then
-      ASyntax := 'SYNTAX_YAML';
-  end
-  else if IsBinaryText(AMessage) then
-  begin
-    { the message itself is bytes: the head says so, the bytes go to the hex viewer }
-    ABytes := TEncoding.UTF8.GetBytes(AMessage);
-    AMessage := Format(Tr(SBinaryMessage), [Length(ABytes)]);
-  end
-  else if not FDetailRaw and SplitJson(AMessage, Before, Pretty) then
-  begin
-    { the message is JSON, or ends in it: laid out and coloured below, the words before it in the head }
-    AMessage := Before;
-    ABody := Pretty;
-    ASyntax := 'SYNTAX_JSON';
-  end;
-
-  { as bytes: the detail's, or the message's when there is no detail }
-  if FDetailHex and (ABytes = nil) then
-  begin
-    ABytes := TEncoding.UTF8.GetBytes(if Entry.Detail <> '' then Entry.Detail else Entry.Text);
-    ABody := '';
-  end;
+  var Parts := DetailPartsOf(FDetailEntry, FDetailRaw, FDetailHex);
+  AMessage := if Parts.MessageIsBytes then Format(Tr(SBinaryMessage), [Length(Parts.Bytes)]) else Parts.Message;
+  ABody := Parts.Body;
+  ASyntax := Parts.Syntax;
+  ABytes := Parts.Bytes;
 end;
 
 function TMainWindow.DetailHead: string;
@@ -1292,18 +1115,7 @@ begin
   if Bytes = nil then
     Exit(Body);
 
-  var Text := TStringBuilder.Create;
-  try
-    for var I := 0 to High(Bytes) do
-    begin
-      if I > 0 then
-        Text.Append(if I mod 16 = 0 then #13#10 else ' ');
-      Text.Append(IntToHex(Bytes[I], 2));
-    end;
-    Result := Text.ToString;
-  finally
-    Text.Free;
-  end;
+  Result := HexText(Bytes);
 end;
 
 procedure TMainWindow.ShowDetailEntry;
@@ -1488,7 +1300,7 @@ begin
   for var I := FTails.Count - 1 downto 0 do
     if FTails[I].Source = Source then
       FTails.Delete(I);
-  FClosed.AddOrSetValue(Source, FStore.First + FStore.Count);
+  FView.CloseSource(Source);
   FSources.Delete(Selected - 1);
   SourceCombo.Items.Delete(Selected);
   SourceCombo.ItemIndex := 0;
@@ -1512,15 +1324,15 @@ end;
 procedure TMainWindow.FromExecute(Sender: TObject);
 begin
   if Sender = ActFromNow then
-    FFrom := Now
+    FView.From := Now
   else if Sender = ActFromFive then
-    FFrom := Now - 5 / (24 * 60)
+    FView.From := Now - 5 / (24 * 60)
   else if Sender = ActFromHour then
-    FFrom := Now - 1 / 24
+    FView.From := Now - 1 / 24
   else if Sender = ActFromToday then
-    FFrom := Date
+    FView.From := Date
   else
-    FFrom := 0;
+    FView.From := 0;
 
   ActFromAll.Checked := Sender = ActFromAll;
   ActFromNow.Checked := Sender = ActFromNow;
@@ -1544,11 +1356,11 @@ begin
           { the lines of a log file, each entry whole: the message and the detail from the store }
           var Writer := TStreamWriter.Create(Dialog.FileName, False, TEncoding.UTF8);
           try
-            for var I := 0 to FShown.Count - 1 do
-              if FStore.Has(FShown[I]) then
+            for var I := 0 to FView.Count - 1 do
+              if FStore.Has(FView[I]) then
               begin
                 { a log file's line has no place for the program: with several of them it goes before the tag }
-                var Entry := StoredEntry(FShown[I]);
+                var Entry := StoredEntry(FView[I]);
                 if FSources.Count > 1 then
                   Entry.Tag := if Entry.Tag = '' then Entry.Source else Entry.Source + '/' + Entry.Tag;
                 Writer.WriteLine(LogLine(Entry));
@@ -1574,7 +1386,7 @@ end;
 procedure TMainWindow.ClearExecute(Sender: TObject);
 begin
   FStore.Clear;
-  FShown.Clear;
+  FView.Clear;
   FLost := 0;
   Viewer.VirtualReset(0);
   ShowDetail;

@@ -276,6 +276,7 @@ form MainWindow: TMainWindow {
     }
     TextEdit: TEdit {
       Bounds = (776, 8, 170, 24)
+      Anchors = [akLeft, akTop, akRight]
       SearchIcon = true
       OnChange = TextEditChange
       OnKeyDown = TextEditKeyDown

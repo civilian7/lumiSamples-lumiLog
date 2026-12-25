@@ -376,14 +376,18 @@ begin
   if Owner = nil then
     raise ERangeError.Create('TLogStore.Locate');
 
-  var Count := Integer(Min(Int64(Max(ACount, ChunkBytes)), Owner.Start + Owner.Size - AOffset));
+  { the part of the file the bytes are in, parts beginning at every ChunkBytes: the entries before these are in it
+    as well as those after, so reading the lines upwards reads the file as seldom as reading them downwards }
+  var Place := AOffset - Owner.Start;
+  var PartStart := Place - Place mod ChunkBytes;
+  var Count := Integer(Min(Max(Int64(ChunkBytes), Place - PartStart + ACount), Owner.Size - PartStart));
   if Length(FChunk) < Count then
     SetLength(FChunk, Count);
-  Owner.Stream.Position := AOffset - Owner.Start;
+  Owner.Stream.Position := PartStart;
   Owner.Stream.ReadBuffer(FChunk[0], Count);
-  FChunkStart := AOffset;
+  FChunkStart := Owner.Start + PartStart;
   FChunkCount := Count;
-  Result := 0;
+  Result := Integer(Place - PartStart);
 end;
 
 function TLogStore.ReadText(AOffset: Int64; ACount: Integer): string;

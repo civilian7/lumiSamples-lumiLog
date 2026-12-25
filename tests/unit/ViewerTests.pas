@@ -13,6 +13,8 @@ uses
   LogQuery,
   LogSources,
   LogStore,
+  LogView,
+  LogDetail,
   LogArchive;
 {$ENDREGION}
 
@@ -44,6 +46,32 @@ type
     procedure Entries_ComeBackWhole;
     procedure Oldest_GoWhenOverTheLimit;
     procedure Clear_KeepsTheNumbersGoingUp;
+    procedure Read_InAnyOrder;
+  end;
+
+  TViewTests = class(TTestCase)
+  strict private
+    FFolder: string;
+    FStore: TLogStore;
+    FView: TLogView;
+    function Put(const ASource, ATag, AText: string; ALevel: TLogLevel; const ADetail: string = ''): Int64;
+    function Texts: string;
+  protected
+    procedure SetUp; override;
+    procedure TearDown; override;
+  published
+    procedure Everything_ByDefault;
+    procedure Levels_Source_AndHiddenNames;
+    procedure Searches_LookInTheDetailToo;
+    procedure Closed_HidesWhatCameBefore;
+    procedure Gone_LeaveTheStart;
+  end;
+
+  TDetailTests = class(TTestCase)
+  published
+    procedure Json_AtTheEndOfAMessage;
+    procedure Detail_ByItsKind;
+    procedure Bytes_AndHex;
   end;
 
   TReceiverTests = class(TTestCase)
@@ -265,6 +293,263 @@ begin
   end;
 end;
 
+{ the store keeps a part of a file in memory: the entries are the same whichever way they are read, those lying
+  over the end of a part too }
+procedure TStoreTests.Read_InAnyOrder;
+begin
+  var Store := TLogStore.Create(FFolder, 100000, 1024 * 1024 * 1024);
+  try
+    var Long := StringOfChar('x', 700);
+    for var I := 0 to 4999 do
+      Store.Add('app (1)', NewEntry(I, IntToStr(I) + ' ' + Long + ' ' + IntToStr(I)));
+
+    for var I := 4999 downto 0 do
+      CheckEquals(IntToStr(I) + ' ' + Long + ' ' + IntToStr(I), Store.Text(I));
+    for var I := 0 to 4999 do
+      CheckEquals(if I mod 2 = 0 then 'detail ' + IntToStr(I) else '', Store.Detail(I));
+    var Step := 0;
+    for var I := 0 to 4999 do
+    begin
+      Step := (Step + 1777) mod 5000;
+      CheckEquals(IntToStr(Step), Copy(Store.Text(Step), 1, Length(IntToStr(Step))));
+    end;
+  finally
+    Store.Free;
+  end;
+end;
+
+{ TViewTests }
+
+procedure TViewTests.SetUp;
+begin
+  { beside the test program: in the build's folder }
+  FFolder := TPath.Combine(ExtractFilePath(ParamStr(0)), 'view');
+  FStore := TLogStore.Create(FFolder, 100000, 1024 * 1024 * 1024);
+  FView := TLogView.Create(FStore);
+end;
+
+procedure TViewTests.TearDown;
+begin
+  FView.Free;
+  FStore.Free;
+  if TDirectory.Exists(FFolder) then
+    TDirectory.Delete(FFolder, True);
+end;
+
+function TViewTests.Put(const ASource, ATag, AText: string; ALevel: TLogLevel; const ADetail: string): Int64;
+begin
+  var Entry := Default(TLogEntry);
+  Entry.Timestamp := Now;
+  Entry.Level := ALevel;
+  Entry.Tag := ATag;
+  Entry.Text := AText;
+  Entry.Detail := ADetail;
+  Result := FStore.Add(ASource, Entry);
+  FView.Add(Result, Entry);
+end;
+
+{ the messages shown, with commas between }
+function TViewTests.Texts: string;
+begin
+  Result := '';
+  for var I := 0 to FView.Count - 1 do
+    Result := if I = 0 then FStore.Text(FView[I]) else Result + ',' + FStore.Text(FView[I]);
+end;
+
+procedure TViewTests.Everything_ByDefault;
+begin
+  Put('a (1)', 'http', 'one', llTrace);
+  Put('b (2)', 'db', 'two', llFatal);
+  CheckEquals('one,two', Texts);
+  FView.Fill;
+  CheckEquals('one,two', Texts, 'filled again');
+  FView.Clear;
+  CheckEquals(0, FView.Count);
+end;
+
+procedure TViewTests.Levels_Source_AndHiddenNames;
+begin
+  Put('a (1)', 'http', 'one', llInfo);
+  Put('b (2)', 'db', 'two', llError);
+  Put('a (1)', 'db', 'three', llError);
+  Put('b (2)', 'cache', 'four', llInfo);
+
+  FView.Levels := [llError];
+  FView.Fill;
+  CheckEquals('two,three', Texts);
+  CheckFalse(FView.Add(Put('a (1)', 'http', 'five', llInfo), Default(TLogEntry)), 'a level not shown');
+
+  FView.Levels := AllLogLevels;
+  FView.Source := 'a (1)';
+  FView.Fill;
+  CheckEquals('one,three,five', Texts);
+
+  FView.Source := '';
+  var Tags := TStringList.Create;
+  var Sources := TStringList.Create;
+  try
+    Tags.Add('db');
+    FView.Hide(Tags, Sources);
+    FView.Fill;
+    CheckEquals('one,four,five', Texts);
+
+    Sources.Add('b (2)');
+    FView.Hide(Tags, Sources);
+    FView.Fill;
+    CheckEquals('one,five', Texts);
+    { a tag not seen before the choice was made }
+    Put('a (1)', 'queue', 'six', llInfo);
+    Put('a (1)', 'db', 'seven', llInfo);
+    CheckEquals('one,five,six', Texts);
+
+    Tags.Clear;
+    Sources.Clear;
+    FView.Hide(Tags, Sources);
+    FView.Fill;
+    CheckEquals(7, FView.Count);
+  finally
+    Tags.Free;
+    Sources.Free;
+  end;
+end;
+
+procedure TViewTests.Searches_LookInTheDetailToo;
+begin
+  Put('a (1)', 'http', 'GET /orders', llInfo);
+  Put('a (1)', 'http', 'response', llInfo, '{"Orders":3}');
+  Put('a (1)', 'db', 'select', llInfo, 'from orders where paid');
+  Put('a (1)', 'db', 'commit', llInfo);
+
+  CheckFalse(FView.Searching);
+  FView.Search := TLogQuery.Parse('orders');
+  CheckTrue(FView.Searching);
+  FView.Fill;
+  CheckEquals('GET /orders,response,select', Texts);
+
+  { within the results: both must match; the tag is looked in as well }
+  FView.Steps := [TLogQuery.Parse('orders')];
+  FView.Search := TLogQuery.Parse('db');
+  FView.Fill;
+  CheckEquals('select', Texts);
+  Put('a (1)', 'db', 'orders again', llInfo);
+  Put('a (1)', 'http', 'orders elsewhere', llInfo);
+  CheckEquals('select,orders again', Texts);
+
+  FView.Steps := nil;
+  FView.Search := TLogQuery.Parse('');
+  FView.Fill;
+  CheckEquals(6, FView.Count);
+end;
+
+procedure TViewTests.Closed_HidesWhatCameBefore;
+begin
+  Put('a (1)', 'http', 'one', llInfo);
+  Put('b (2)', 'http', 'two', llInfo);
+  FView.CloseSource('a (1)');
+  FView.Fill;
+  CheckEquals('two', Texts);
+  Put('a (1)', 'http', 'three', llInfo);
+  CheckEquals('two,three', Texts, 'back with what it sends now');
+end;
+
+procedure TViewTests.Gone_LeaveTheStart;
+begin
+  { a store of two files of 32 MB at most: the first goes when the third begins }
+  FView.Free;
+  FStore.Free;
+  FStore := TLogStore.Create(FFolder, 1000000, 64 * 1024 * 1024);
+  FView := TLogView.Create(FStore);
+
+  var Long := StringOfChar('x', 1024 * 1024);
+  for var I := 0 to 79 do
+  begin
+    Put('a (1)', 'http', IntToStr(I) + Long, llInfo);
+    FStore.Flush;
+  end;
+  CheckEquals(80, FView.Count);
+  var Gone := FView.DropGone;
+  CheckTrue(Gone > 0);
+  CheckEquals(FStore.Count, FView.Count);
+  CheckEquals(FStore.First, FView[0]);
+  CheckEquals(0, FView.DropGone, 'once');
+end;
+
+{ TDetailTests }
+
+function Entry(const AText, ADetail, ADetailType: string): TLogEntry;
+begin
+  Result := Default(TLogEntry);
+  Result.Text := AText;
+  Result.Detail := ADetail;
+  Result.DetailType := ADetailType;
+end;
+
+procedure TDetailTests.Json_AtTheEndOfAMessage;
+begin
+  var Before, Pretty: string;
+  CheckTrue(SplitJson('response 12: {"status":200}', Before, Pretty));
+  CheckEquals('response 12:', Before);
+  CheckTrue(Pos('"status"', Pretty) > 0);
+  CheckTrue(Pos(#10, Pretty) > 0, 'over several lines');
+  CheckFalse(SplitJson('list[3] is empty', Before, Pretty));
+  CheckFalse(SplitJson('no brace here', Before, Pretty));
+  CheckFalse(SplitJson('{broken]', Before, Pretty));
+
+  var Parts := DetailPartsOf(Entry('response 12: {"status":200}', '', ''), False, False);
+  CheckEquals('response 12:', Parts.Message);
+  CheckEquals(SyntaxJson, Parts.Syntax);
+  CheckTrue(Parts.Body <> '');
+
+  { as it came }
+  Parts := DetailPartsOf(Entry('response 12: {"status":200}', '', ''), True, False);
+  CheckEquals('response 12: {"status":200}', Parts.Message);
+  CheckEquals('', Parts.Body);
+end;
+
+procedure TDetailTests.Detail_ByItsKind;
+begin
+  var Parts := DetailPartsOf(Entry('query', 'select 1', 'sql'), False, False);
+  CheckEquals('query', Parts.Message);
+  CheckEquals('select 1', Parts.Body);
+  CheckEquals('SYNTAX_SQL', Parts.Syntax);
+
+  Parts := DetailPartsOf(Entry('saved', '{"id":1}', ''), False, False);
+  CheckEquals(SyntaxJson, Parts.Syntax);
+  CheckTrue(Pos(#10, Parts.Body) > 0);
+
+  Parts := DetailPartsOf(Entry('plain', 'just words', ''), False, False);
+  CheckEquals(SyntaxText, Parts.Syntax);
+  CheckEquals('just words', Parts.Body);
+  CheckTrue(Parts.Bytes = nil);
+end;
+
+procedure TDetailTests.Bytes_AndHex;
+begin
+  { bytes sent with the message }
+  var Parts := DetailPartsOf(Entry('packet', 'AAEC/w==', 'binary'), False, False);
+  CheckEquals(4, Length(Parts.Bytes));
+  CheckEquals(255, Parts.Bytes[3]);
+  CheckFalse(Parts.MessageIsBytes);
+  CheckEquals('00 01 02 FF', HexText(Parts.Bytes));
+
+  { the message itself is bytes }
+  Parts := DetailPartsOf(Entry('a' + #1 + 'b', '', ''), False, False);
+  CheckTrue(Parts.MessageIsBytes);
+  CheckEquals(3, Length(Parts.Bytes));
+  CheckFalse(IsBinaryText('tab' + #9 + 'and' + #13#10 + 'lines'));
+
+  { as bytes: the detail's, or the message's }
+  Parts := DetailPartsOf(Entry('AB', 'xyz', ''), False, True);
+  CheckEquals('78 79 7A', HexText(Parts.Bytes));
+  CheckEquals('', Parts.Body);
+  Parts := DetailPartsOf(Entry('AB', '', ''), False, True);
+  CheckEquals('41 42', HexText(Parts.Bytes));
+
+  var Many: TBytes;
+  SetLength(Many, 17);
+  CheckEquals(2, Length(HexText(Many).Split([#13#10])));
+end;
+
 { TReceiverTests }
 
 procedure TReceiverTests.Allowed_Addresses;
@@ -289,6 +574,8 @@ initialization
   RegisterTest(TQueryTests);
   RegisterTest(TLineTests);
   RegisterTest(TStoreTests);
+  RegisterTest(TViewTests);
+  RegisterTest(TDetailTests);
   RegisterTest(TReceiverTests);
 
 end.
