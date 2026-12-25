@@ -1,15 +1,8 @@
+한국어 | [English](PROTOCOL.en.md)
+
 # lumiLog 에 로그 보내기 (다른 언어에서)
 
-lumi 로 만든 프로그램은 `TLogRelay.Install` 한 줄이면 된다. 다른 언어에서는 아래 규약대로 보내거나, 이 폴더의 작은 클라이언트를 가져다 쓴다(의존성 없음, 파일 하나씩).
-
-| 언어 | 파일 | 쓰는 법 |
-|---|---|---|
-| C# | `csharp/LumiLog.cs` | `LumiLog.Start("MyApp"); LumiLog.Info("db", "connected");` |
-| Java | `java/LumiLog.java` | `LumiLog.start("MyApp"); LumiLog.info("db", "connected");` |
-| Rust | `rust/lumilog.rs` | `lumilog::start("MyApp"); lumilog::info("db", "connected");` |
-| Delphi | `delphi/LumiLogClient.pas` | `LumiLogStart('MyApp'); LumiLogInfo('db', 'connected');` |
-
-넷 다 같은 방식이다: 로그를 남기는 스레드는 큐에 넣기만 하고, 뒤 스레드가 묶어서 보낸다. 뷰어가 없으면 1초마다 다시 붙어 보고, 큐(5만 건)가 넘치면 오래된 것부터 버리며 버린 건수를 다음 묶음에 적는다. 끝낼 때 `Stop`(`stop`)을 부르면 남은 것을 보내고 끝난다.
+언어별 사용법과 예제는 [README.md](README.md)에 있다. 이 문서는 규약만 적는다.
 
 보낼 곳은 환경 변수 `LUMI_LOG_RELAY` 로 바꾼다: `pipe://이름`(기본 `pipe://LumiLogRelay`), `udp://호스트:포트`(뷰어의 기본 포트 51515).
 

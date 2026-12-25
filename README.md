@@ -2,6 +2,8 @@
 
 한국어 | [English](README.en.md)
 
+![lumiLog](docs/images/lumilog.png)
+
 프로그램이 보내는 로그를 받아서 보여 주는 Windows용 로그 뷰어입니다. [lumiStudio](https://lumistudio.dev)로 만들었습니다.
 
 로그를 화면에 그리고 검색하는 일을 프로그램 밖으로 꺼내려고 만들었습니다. 프로그램은 로그를 큐에 넣기만 합니다. 보여 주고 찾고 보관하는 일은 뷰어가 맡습니다. 뷰어가 느리거나 꺼져 있어도 프로그램은 멈추지 않습니다.
@@ -29,7 +31,7 @@ TLogRelay.Install;                       // 같은 PC의 뷰어로 보냅니다
 TLog.Instance.Info('시작', 'app');
 ```
 
-보낼 곳은 환경 변수로 바꿉니다. 다시 빌드할 필요가 없습니다.
+보낼 곳은 환경 변수로 바꾸므로 다시 빌드할 필요가 없습니다.
 
 ```
 LUMI_LOG_RELAY=pipe://이름
@@ -48,10 +50,18 @@ LUMI_LOG_RELAY=udp://192.168.0.10:51515
 | Java | `clients/java/LumiLog.java` | `LumiLog.start("MyApp"); LumiLog.info("db", "connected");` |
 | Rust | `clients/rust/lumilog.rs` | `lumilog::start("MyApp"); lumilog::info("db", "connected");` |
 | Delphi | `clients/delphi/LumiLogClient.pas` | `LumiLogStart('MyApp'); LumiLogInfo('db', 'connected');` |
+| Python | `clients/python/lumilog.py` | `lumilog.start("MyApp"); lumilog.info("db", "connected")` |
+| Node.js | `clients/nodejs/lumilog.js` | `lumilog.start("MyApp"); lumilog.info("db", "connected");` |
+| Go | `clients/go/lumilog` | `lumilog.Start("MyApp"); lumilog.Info("db", "connected")` |
+| C++ | `clients/cpp/lumilog.h` | `lumilog::start("MyApp"); lumilog::info("db", "connected");` |
 
 동작은 lumi 쪽과 같습니다. 큐에 넣고 뒤 스레드가 묶어서 보냅니다. 뷰어가 없으면 1초마다 다시 붙습니다. 프로그램을 끝낼 때 `Stop`을 부르면 남은 것을 보내고 끝납니다.
 
-이 밖의 언어에서는 JSON 한 덩어리를 파이프에 쓰거나 UDP로 보내면 됩니다. 형식은 [clients/PROTOCOL.md](clients/PROTOCOL.md)에 있습니다.
+이미 로깅 라이브러리를 쓰는 프로그램은 코드를 고치지 않고 핸들러만 등록하면 됩니다. C#의 `ILogger`, Java의 `java.util.logging`, Python의 `logging`, Go의 `log/slog`, Node.js의 `console`에 연결할 수 있습니다.
+
+언어별 사용법과 상세 내용(JSON, 바이너리) 보내기, 문제 해결은 [clients/README.md](clients/README.md)에 있습니다. 바로 돌려 볼 수 있는 프로그램은 [samples](samples/README.md) 폴더에 있습니다.
+
+이 밖의 언어에서는 JSON 한 덩어리를 파이프에 쓰거나 UDP로 보내면 됩니다. 가장 작은 예제가 같은 문서에 있고 형식은 [clients/PROTOCOL.md](clients/PROTOCOL.md)에 있습니다.
 
 ## 뷰어 쓰기
 
@@ -67,7 +77,7 @@ lumiLog [파일.log ...] [--pipe=이름] [--udp=포트] [--udp-any] [--no-pipe] 
 | `--no-pipe`, `--no-udp` | 파이프나 UDP로 받지 않기 |
 | `--new` | 이미 떠 있는 뷰어와 따로 하나 더 띄우기 |
 
-뷰어가 떠 있을 때 다시 실행하면 새 창이 뜨지 않습니다. 명령줄에 적은 파일은 떠 있는 뷰어가 엽니다. `--new`를 주거나 `--pipe=`, `--udp=`로 다른 곳을 듣게 하면 따로 뜹니다.
+뷰어가 떠 있을 때 다시 실행하면 새 창이 뜨지 않고 명령줄에 적은 파일은 떠 있는 뷰어가 엽니다. `--new`를 주거나 `--pipe=`, `--udp=`로 다른 곳을 듣게 하면 따로 뜹니다.
 
 ### 받기
 
@@ -129,7 +139,7 @@ NOT, AND, OR 순서로 묶이고 대소문자는 가리지 않습니다.
 | 목록에 올릴 로그 | 20만 건 |
 | 새 버전 자동 확인 | 켜짐 |
 
-언어와 테마는 제목 표시줄의 단추로도 바꿉니다. 설정은 `%APPDATA%\lumiLog\settings.json`에 저장됩니다. 명령줄의 `--pipe=`와 `--udp=`는 그 실행 동안 옵션보다 앞섭니다.
+언어와 테마는 제목 표시줄의 단추로도 바꿀 수 있습니다. 설정은 `%APPDATA%\lumiLog\settings.json`에 저장됩니다. 명령줄의 `--pipe=`와 `--udp=`는 그 실행 동안 옵션보다 앞섭니다.
 
 ## 많은 로그를 다루는 방식
 
@@ -159,6 +169,7 @@ cd E:\ide\lumi
 |---|---|
 | `src` | 뷰어 |
 | `clients` | 다른 언어용 송신 클라이언트와 규약 |
+| `samples` | 언어별 샘플 프로그램 |
 | `launcher` | 업데이트를 받아 바꿔 주는 런처 |
 | `tests\unit` | 단위 시험 (검색 식, 로그 파일의 줄, 디스크 저장소, 받을 주소) |
 | `tests\sender` | 시험용 송신기 |

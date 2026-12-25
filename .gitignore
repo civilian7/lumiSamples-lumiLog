@@ -2,3 +2,11 @@
 bin/
 out/
 __pycache__/
+
+# what the samples build
+obj/
+*.exe
+*.pdb
+*.class
+*.dcu
+*.obj

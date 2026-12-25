@@ -22,6 +22,11 @@ $html = [regex]::Replace($html, '<h([1-6])[^>]*>(.*?)</h\1>', {
     if ($used.ContainsKey($id)) { $used[$id]++; $id = "$id-$($used[$id])" } else { $used[$id] = 0 }
     '<h{0} id="{1}">{2}</h{0}>' -f $match.Groups[1].Value, $id, $match.Groups[2].Value
 })
+$html = [regex]::Replace($html, 'src="(docs/images/[^"]+\.png)"', {
+    param($match)
+    $bytes = [IO.File]::ReadAllBytes((Join-Path $PSScriptRoot "..\$($match.Groups[1].Value)"))
+    'src="data:image/png;base64,{0}"' -f [Convert]::ToBase64String($bytes)
+})
 $html = [regex]::Replace($html, 'href="(?!https?:|#)([^"]+)"', { param($match) 'href="{0}{1}"' -f $pages, $match.Groups[1].Value })
 $html = $html -replace 'href="#([^"]+)"', { 'href="#{0}"' -f [Uri]::UnescapeDataString($_.Groups[1].Value) }
 

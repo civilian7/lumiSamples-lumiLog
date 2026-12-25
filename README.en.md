@@ -2,6 +2,8 @@
 
 [한국어](README.md) | English
 
+![lumiLog](docs/images/lumilog.png)
+
 A log viewer for Windows that receives the logs programs send and shows them. Made with [lumiStudio](https://lumistudio.dev).
 
 It was made to move the drawing and searching of logs out of the program. The program only puts its log entries in a queue; showing, searching and keeping them is the viewer's work. A slow viewer, or none at all, does not stop the program.
@@ -48,10 +50,18 @@ The `clients` folder has one file for each language. They need no library: add t
 | Java | `clients/java/LumiLog.java` | `LumiLog.start("MyApp"); LumiLog.info("db", "connected");` |
 | Rust | `clients/rust/lumilog.rs` | `lumilog::start("MyApp"); lumilog::info("db", "connected");` |
 | Delphi | `clients/delphi/LumiLogClient.pas` | `LumiLogStart('MyApp'); LumiLogInfo('db', 'connected');` |
+| Python | `clients/python/lumilog.py` | `lumilog.start("MyApp"); lumilog.info("db", "connected")` |
+| Node.js | `clients/nodejs/lumilog.js` | `lumilog.start("MyApp"); lumilog.info("db", "connected");` |
+| Go | `clients/go/lumilog` | `lumilog.Start("MyApp"); lumilog.Info("db", "connected")` |
+| C++ | `clients/cpp/lumilog.h` | `lumilog::start("MyApp"); lumilog::info("db", "connected");` |
 
 They work as the lumi side does: a queue, a background thread that sends in batches, and a new attempt every second while there is no viewer. Call `Stop` when the program ends: it sends what is left.
 
-From any other language, write one JSON object to the pipe or send it by UDP. The format is in [clients/PROTOCOL.md](clients/PROTOCOL.md) (in Korean).
+A program that already uses a logging library needs no change in its code, only a handler: there is one for `ILogger` of C#, `java.util.logging`, `logging` of Python, `log/slog` of Go and `console` of Node.js.
+
+How to use each one, how to send a detail (JSON, binary) and what to check when nothing arrives are in [clients/README.en.md](clients/README.en.md). Programs ready to run are in the folder [samples](samples/README.en.md).
+
+From any other language, write one JSON object to the pipe or send it by UDP. The same document has the smallest samples, and the format is in [clients/PROTOCOL.en.md](clients/PROTOCOL.en.md).
 
 ## Using the viewer
 
@@ -159,6 +169,7 @@ The program is `bin\lumiLog.exe`.
 |---|---|
 | `src` | the viewer |
 | `clients` | clients for other languages, and the protocol |
+| `samples` | a sample program for each language |
 | `launcher` | the launcher that fetches and installs updates |
 | `tests\unit` | unit tests (search expressions, a log file's lines, the store on the disk, addresses to receive from) |
 | `tests\sender` | a sender for trying it out |
